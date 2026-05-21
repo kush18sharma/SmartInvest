@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-feature-settings: "tnum" 1, "ss01" 1;
+}
+
+/* Slim scrollbars (terminal aesthetic) */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0a0a;
+}
+::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+@layer components {
+  .panel {
+    @apply bg-terminal-panel border border-terminal-border rounded-sm;
+  }
+  .panel-header {
+    @apply px-3 py-1.5 text-xs uppercase tracking-wider text-terminal-amber border-b border-terminal-border bg-terminal-panelAlt flex items-center justify-between;
+  }
+  .num {
+    @apply tabular-nums;
+  }
+  .pos {
+    @apply text-terminal-green;
+  }
+  .neg {
+    @apply text-terminal-red;
+  }
+  .btn {
+    @apply px-2 py-1 text-xs uppercase tracking-wider border border-terminal-border bg-terminal-panelAlt hover:bg-terminal-border text-terminal-text;
+  }
+  .btn-amber {
+    @apply px-2 py-1 text-xs uppercase tracking-wider border border-terminal-amber text-terminal-amber hover:bg-terminal-amber hover:text-black;
+  }
+  .input {
+    @apply px-2 py-1 text-xs bg-terminal-bg border border-terminal-border text-terminal-text placeholder-terminal-dim focus:outline-none focus:border-terminal-amber;
+  }
+  .tab {
+    @apply px-3 py-1.5 text-xs uppercase tracking-wider text-terminal-dim hover:text-terminal-text border-b-2 border-transparent cursor-pointer;
+  }
+  .tab-active {
+    @apply text-terminal-amber border-terminal-amber;
+  }
+}

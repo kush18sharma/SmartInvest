@@ -1,0 +1,104 @@
+symbol,name
+AAPL,Apple Inc.
+MSFT,Microsoft Corporation
+GOOGL,Alphabet Inc. Class A
+GOOG,Alphabet Inc. Class C
+AMZN,Amazon.com Inc.
+META,Meta Platforms Inc.
+NVDA,NVIDIA Corporation
+TSLA,Tesla Inc.
+BRK-B,Berkshire Hathaway
+JPM,JPMorgan Chase
+V,Visa Inc.
+UNH,UnitedHealth Group
+JNJ,Johnson & Johnson
+WMT,Walmart Inc.
+PG,Procter & Gamble
+HD,The Home Depot
+MA,Mastercard
+XOM,Exxon Mobil
+COST,Costco Wholesale
+ABBV,AbbVie Inc.
+AVGO,Broadcom Inc.
+MRK,Merck & Co.
+PEP,PepsiCo Inc.
+KO,Coca-Cola Company
+BAC,Bank of America
+LLY,Eli Lilly
+TMO,Thermo Fisher Scientific
+MCD,McDonald's
+CSCO,Cisco Systems
+ACN,Accenture
+ADBE,Adobe Inc.
+ORCL,Oracle Corporation
+CRM,Salesforce
+NKE,Nike
+DIS,Walt Disney
+QCOM,Qualcomm
+INTC,Intel
+AMD,Advanced Micro Devices
+NFLX,Netflix
+PYPL,PayPal
+T,AT&T
+VZ,Verizon
+WFC,Wells Fargo
+CMCSA,Comcast
+PFE,Pfizer
+TXN,Texas Instruments
+NEE,NextEra Energy
+LIN,Linde plc
+PM,Philip Morris
+HON,Honeywell
+INTU,Intuit
+RTX,Raytheon Technologies
+UPS,United Parcel Service
+LOW,Lowe's
+IBM,IBM
+GS,Goldman Sachs
+SBUX,Starbucks
+CAT,Caterpillar
+AXP,American Express
+BMY,Bristol-Myers Squibb
+MS,Morgan Stanley
+GE,General Electric
+DE,Deere & Company
+AMAT,Applied Materials
+SPGI,S&P Global
+ELV,Elevance Health
+LMT,Lockheed Martin
+ISRG,Intuitive Surgical
+SYK,Stryker
+CVS,CVS Health
+NOW,ServiceNow
+ADP,Automatic Data Processing
+PLD,Prologis
+BLK,BlackRock
+MDLZ,Mondelez International
+GILD,Gilead Sciences
+TJX,TJX Companies
+SCHW,Charles Schwab
+C,Citigroup
+BKNG,Booking Holdings
+ZTS,Zoetis
+MMC,Marsh & McLennan
+PGR,Progressive
+SO,Southern Company
+CB,Chubb Limited
+TGT,Target
+MO,Altria
+DUK,Duke Energy
+ETN,Eaton Corporation
+EOG,EOG Resources
+EQIX,Equinix
+SLB,SLB
+APD,Air Products
+ICE,Intercontinental Exchange
+HUM,Humana
+NSC,Norfolk Southern
+COP,ConocoPhillips
+GM,General Motors
+F,Ford Motor
+CSX,CSX Corporation
+USB,U.S. Bancorp
+TFC,Truist Financial
+PNC,PNC Financial

@@ -1,0 +1,40 @@
+# Environment
+.env
+.env.local
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+build/
+.vite/
+*.log
+
+# Data (local DBs, parquet, cached fundamentals)
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/*.duckdb
+data/*.duckdb.wal
+data/parquet/
+data/cache/
+
+# IDE / OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
