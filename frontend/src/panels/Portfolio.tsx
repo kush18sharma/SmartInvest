@@ -42,7 +42,7 @@ export function Portfolio() {
       <div className="panel h-full flex flex-col">
         <div className="panel-header">
           <span>Portfolio</span>
-          <div className="flex gap-0">
+          <div className="flex flex-wrap gap-0 min-w-0">
             {(["overview", "performance", "transactions", "allocation", "tax"] as const).map((t) => (
               <div key={t} onClick={() => setTab(t)} className={`tab ${tab === t ? "tab-active" : ""}`}>{t}</div>
             ))}
@@ -182,13 +182,13 @@ function Performance() {
   );
 
   return (
-    <div className="p-2 text-xs">
-      <div className="text-terminal-dim mb-2">
+    <div className="p-2 text-xs h-full min-h-0 flex flex-col">
+      <div className="text-terminal-dim mb-2 shrink-0">
         Period: <span className="text-terminal-amber">{data.period}</span> • Indexed to 100 at start.
         Portfolio shown per-currency (we don't auto-FX-convert).
       </div>
-      <div style={{ width: "100%", height: 380 }}>
-        <ResponsiveContainer>
+      <div className="flex-1 min-h-[200px]">
+        <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData}>
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" />
             <XAxis dataKey="date" stroke="#888" tick={{ fontSize: 10 }} minTickGap={40} />
@@ -400,7 +400,7 @@ function AllocationTab() {
   if (!data) return <div className="p-2 text-xs text-terminal-dim">loading…</div>;
 
   return (
-    <div className="p-2 text-xs">
+    <div className="p-2 text-xs h-full min-h-0 overflow-y-auto">
       {data.concentration_warnings.length > 0 && (
         <div className="panel p-2 mb-3 border-terminal-amber">
           <div className="text-terminal-amber text-[10px] uppercase tracking-wider mb-1">
@@ -411,7 +411,10 @@ function AllocationTab() {
           ))}
         </div>
       )}
-      <div className="grid grid-cols-3 gap-3">
+      {/* auto-fit rather than a fixed 3 columns: the breakpoint has to follow
+          the panel's own width, and Tailwind's responsive prefixes key off the
+          viewport, which is the wrong axis once panels are docked. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
         <AllocChart title="By Sector" data={data.by_sector} />
         <AllocChart title="By Geography" data={data.by_geography} />
         <AllocChart title="By Asset Class" data={data.by_asset_class} />
@@ -424,15 +427,17 @@ function AllocChart({ title, data }: { title: string; data: { key: string; value
   return (
     <div className="panel p-2">
       <div className="text-terminal-amber text-[10px] uppercase tracking-wider mb-2">{title}</div>
-      <div style={{ width: "100%", height: 220 }}>
-        <ResponsiveContainer>
+      {/* Square-ish box scaled off the card width, with percentage radii, so
+          the donut tracks the column instead of clipping when it narrows. */}
+      <div className="w-full aspect-[5/4] min-h-[140px] max-h-[260px]">
+        <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
               data={data}
               dataKey="value"
               nameKey="key"
-              outerRadius={80}
-              innerRadius={40}
+              outerRadius="80%"
+              innerRadius="40%"
               paddingAngle={1}
             >
               {data.map((_, i) => (

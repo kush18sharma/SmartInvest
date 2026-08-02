@@ -74,7 +74,7 @@ export function QuotePanel({ symbol, onSelect }: Props) {
               <div className="text-terminal-amber font-bold text-sm">{q.symbol}</div>
               <div className="text-terminal-dim text-[11px] truncate">{q.name}</div>
             </div>
-            <div className="flex items-baseline gap-2 mb-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 mb-2">
               <span className="text-2xl font-bold num">{fmtNum(q.last, 2)}</span>
               <span className={`text-sm ${colorClass(q.change)} num`}>
                 {q.change !== null ? (q.change >= 0 ? "+" : "") + q.change.toFixed(2) : "—"}

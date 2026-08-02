@@ -17,7 +17,9 @@ export function News({ symbol }: Props) {
   const err = active.error ? (active.error as Error).message : null;
 
   return (
-    <div className="panel flex-1 flex flex-col min-h-0">
+    // Fills whatever box the parent gives it. Sizing is the parent's call —
+    // this panel is used both as a column in Research and as a whole screen.
+    <div className="panel h-full flex flex-col min-h-0">
       <div className="panel-header">
         <span>News {symbol ? `— ${symbol}` : ""}</span>
         {!symbol && (

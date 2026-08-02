@@ -33,12 +33,12 @@ function TerminalChrome() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-terminal-bg text-terminal-text overflow-hidden">
-      <header className="flex items-center justify-between px-3 py-2 border-b border-terminal-border bg-terminal-panelAlt">
-        <div className="flex items-center gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-terminal-border bg-terminal-panelAlt shrink-0">
+        <div className="flex items-center gap-4 min-w-0">
           <span className="text-terminal-amber font-bold text-sm tracking-widest">INVESTSMART</span>
           <CommandBar />
         </div>
-        <nav className="flex items-center gap-1">
+        <nav className="flex flex-wrap items-center justify-end gap-1 min-w-0">
           {NAV_SCREENS.map((s) => (
             <button
               key={s.id}

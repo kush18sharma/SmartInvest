@@ -29,6 +29,7 @@ import {
 } from "../lib/api-ext";
 import { useBatchQuotes, useHistory, useQuote, useSupplyGraph } from "../lib/queries";
 import { fmtCompact, fmtNum, fmtPct, colorClass } from "../lib/format";
+import { useElementSize } from "../hooks/useElementSize";
 
 interface Props {
   symbol: string;
@@ -45,6 +46,8 @@ const NODE_W = 160;
 const NODE_H = 44;
 const MARGIN_X = 80;
 const MARGIN_Y = 56; // includes room for direction header strip
+// Below this the node labels stop being readable, so the lane scrolls instead.
+const MIN_GRAPH_SCALE = 0.55;
 
 interface PositionedNode extends GraphNode {
   x: number;
@@ -328,8 +331,24 @@ function DependencyLane({
     return { ...lo, nodeById };
   }, [data]);
 
+  // The layout above works in absolute pixels, so the drawing has to be scaled
+  // against the box it actually got. Shrink to fit, never magnify past 1:1
+  // (blown-up node labels look broken), and stop shrinking at MIN_GRAPH_SCALE
+  // so a cramped lane scrolls rather than becoming illegible.
+  const [graphBoxRef, graphBox] = useElementSize<HTMLDivElement>();
+  const scale =
+    graphBox.width > 0 && graphBox.height > 0
+      ? Math.max(
+          MIN_GRAPH_SCALE,
+          Math.min(1, graphBox.width / width, graphBox.height / height)
+        )
+      : 1;
+
   return (
-    <div className="panel flex flex-col min-h-[280px]">
+    // flex-1 so a single lane fills the panel, min-h so a stack of lanes keeps
+    // each one usable and overflows the scroll container instead of splitting
+    // the height into unreadable slivers.
+    <div className="panel flex flex-col flex-1 min-h-[280px]">
       {/* Lane header */}
       <div className="panel-header flex items-center gap-2">
         <span className={`font-bold tracking-wider ${isPrimary ? "text-terminal-amber" : "text-terminal-text"}`}>
@@ -366,7 +385,7 @@ function DependencyLane({
 
       {/* Lane body: graph + (optional) side info card */}
       <div className="flex flex-1 min-h-0 gap-2 p-2">
-        <div className="flex-1 min-h-0 overflow-auto relative">
+        <div ref={graphBoxRef} className="flex-1 min-h-0 overflow-auto relative">
           {data && data.nodes.length === 0 && !loading && (
             <div className="absolute inset-0 flex items-center justify-center text-terminal-dim text-xs">
               No supply-chain links recorded for {symbol}.
@@ -381,6 +400,7 @@ function DependencyLane({
               nodeById={nodeById}
               width={width}
               height={height}
+              scale={scale}
               levels={levels}
               minLevel={minLevel}
               levelToX={levelToX}
@@ -420,6 +440,8 @@ interface SvgProps {
   nodeById: Map<string, PositionedNode>;
   width: number;
   height: number;
+  /** Container-fit factor; the viewBox stays in layout coordinates. */
+  scale: number;
   levels: number[];
   minLevel: number;
   levelToX: Map<number, number>;
@@ -437,6 +459,7 @@ function LaneSvg({
   nodeById,
   width,
   height,
+  scale,
   levels,
   levelToX,
   quotes,
@@ -447,9 +470,11 @@ function LaneSvg({
 }: SvgProps) {
   return (
     <svg
-      width={width}
-      height={height}
-      className="block"
+      width={width * scale}
+      height={height * scale}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="xMidYMid meet"
+      className="block mx-auto"
       style={{ minWidth: "100%", minHeight: "100%" }}
     >
       <defs>
@@ -745,7 +770,7 @@ function NodeInfoCard({
       : null);
 
   return (
-    <div className="panel w-[280px] min-h-0 flex flex-col">
+    <div className="panel w-[280px] max-w-[45%] min-w-0 min-h-0 flex flex-col">
       <div className="panel-header">
         <span className="text-terminal-amber font-bold tracking-wider">{symbol}</span>
         <button
@@ -860,8 +885,23 @@ function MiniSparkline({ bars }: { bars: Bar[] | null }) {
           {changePct.toFixed(2)}%
         </span>
       </div>
-      <svg width={width} height={height} className="block">
-        <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" />
+      {/* Points are plotted in a fixed coordinate space and stretched to the
+          card's width by the viewBox. non-scaling-stroke keeps the line 1.5px
+          regardless of how far the x axis is stretched. */}
+      <svg
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        className="block"
+      >
+        <polyline
+          points={pts}
+          fill="none"
+          stroke={color}
+          strokeWidth="1.5"
+          vectorEffect="non-scaling-stroke"
+        />
       </svg>
     </div>
   );

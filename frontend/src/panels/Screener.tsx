@@ -110,17 +110,17 @@ export function Screener({ onSelect }: Props) {
             </button>
           </div>
         </div>
-        <div className="flex-1 grid grid-cols-12 gap-1 p-1 min-h-0">
+        <div className="flex-1 grid grid-cols-12 gap-1 p-1 min-h-0 min-w-0">
           {/* Filters + saved */}
-          <div className="col-span-3 flex flex-col gap-1 min-h-0">
+          <div className="col-span-3 flex flex-col gap-1 min-h-0 min-w-0">
             <div className="panel p-2 text-xs">
               <div className="text-terminal-amber text-[10px] uppercase tracking-wider mb-2">
                 Filters
               </div>
               {filters.map((f, i) => (
-                <div key={i} className="flex gap-1 mb-1">
+                <div key={i} className="flex flex-wrap gap-1 mb-1">
                   <select
-                    className="input flex-1"
+                    className="input flex-1 min-w-[80px]"
                     value={f.column}
                     onChange={(e) => update(i, { column: e.target.value })}
                   >
@@ -140,7 +140,7 @@ export function Screener({ onSelect }: Props) {
                     ))}
                   </select>
                   <input
-                    className="input w-20"
+                    className="input w-20 min-w-0"
                     type="number"
                     step="any"
                     value={f.value}
@@ -184,7 +184,7 @@ export function Screener({ onSelect }: Props) {
           </div>
 
           {/* Results */}
-          <div className="col-span-9 panel overflow-auto">
+          <div className="col-span-9 panel overflow-auto min-w-0">
             {err && <div className="p-2 text-xs text-terminal-red">{err}</div>}
             <table className="w-full text-xs border-collapse">
               <thead>

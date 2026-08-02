@@ -42,7 +42,10 @@ export function CommandBar() {
   }
 
   return (
-    <div className="relative">
+    // A definite width rather than flex-1: flex line-breaking is decided from
+    // hypothetical main sizes, so a flex-basis of 0 would tell the header it
+    // always fits on one line and the nav would overflow instead of wrapping.
+    <div className="relative w-[clamp(180px,30vw,24rem)]">
       <input
         ref={inputRef}
         value={q}
@@ -68,12 +71,12 @@ export function CommandBar() {
           if (e.key === "Escape") inputRef.current?.blur();
         }}
         placeholder="Search ticker (AAPL, RELIANCE.NS, TCS.BO) — press /"
-        className="input w-96"
+        className="input w-full"
         spellCheck={false}
         autoComplete="off"
       />
       {open && results.length > 0 && (
-        <div className="absolute z-50 mt-1 w-96 panel max-h-80 overflow-y-auto">
+        <div className="absolute z-50 mt-1 w-full min-w-[280px] panel max-h-80 overflow-y-auto">
           {results.map((r, i) => (
             <div
               key={`${r.symbol}-${i}`}

@@ -162,12 +162,12 @@ export function Chart({ symbol }: Props) {
   return (
     // Fills its grid-row (Terminal.tsx pins this row to 3fr of the column).
     // h-full + min-h-0 lets the inner chart container correctly absolute-fill.
-    <div className="panel h-full min-h-0 flex flex-col">
+    <div className="panel h-full min-h-0 min-w-0 flex flex-col">
       <div className="panel-header">
         <span>
           {symbol} — <span className="text-terminal-dim">{PERIOD_TO_API[period].label}</span>
         </span>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1 min-w-0">
           {PERIODS.map((p) => (
             <button
               key={p}

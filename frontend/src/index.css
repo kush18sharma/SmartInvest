@@ -37,8 +37,13 @@ body {
   .panel {
     @apply bg-terminal-panel border border-terminal-border rounded-sm;
   }
+  /* Headers carry the tab and period controls, which are wide. Without
+     wrapping they set a large intrinsic minimum width that a resizable panel
+     cannot go below, and the panel then overflows its column instead of
+     shrinking. Wrapping trades a taller header for controls that stay
+     reachable at any width. */
   .panel-header {
-    @apply px-3 py-1.5 text-xs uppercase tracking-wider text-terminal-amber border-b border-terminal-border bg-terminal-panelAlt flex items-center justify-between;
+    @apply px-3 py-1.5 text-xs uppercase tracking-wider text-terminal-amber border-b border-terminal-border bg-terminal-panelAlt flex items-center justify-between flex-wrap gap-x-2 gap-y-1 min-w-0;
   }
   .num {
     @apply tabular-nums;

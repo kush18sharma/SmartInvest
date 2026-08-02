@@ -45,7 +45,7 @@ export function Fundamentals({ symbol, onSelect }: Props) {
     // h-full + min-h-0 keeps the panel at a fixed fraction of column height
     // regardless of which tab is active, and lets the inner overflow-auto
     // scroll when a tab's content (e.g. statements tables) exceeds the row.
-    <div className="panel h-full min-h-0 flex flex-col">
+    <div className="panel h-full min-h-0 min-w-0 flex flex-col">
       <div className="panel-header">
         <span>
           Fundamentals — {symbol}{" "}
@@ -59,7 +59,7 @@ export function Fundamentals({ symbol, onSelect }: Props) {
             [pdf]
           </a>
         </span>
-        <div className="flex gap-0">
+        <div className="flex flex-wrap gap-0 min-w-0">
           {(["ratios", "statements", "quality", "valuation", "peers", "history", "supply", "notes"] as Tab[]).map((t) => (
             <div
               key={t}
@@ -542,8 +542,8 @@ function HistoricalPETab({ symbol }: { symbol: string }) {
       : null;
 
   return (
-    <div className="p-2 text-xs">
-      <div className="grid grid-cols-4 gap-2 mb-2">
+    <div className="p-2 text-xs h-full min-h-0 flex flex-col">
+      <div className="grid grid-cols-4 gap-2 mb-2 shrink-0">
         <div className="panel p-2">
           <div className="text-terminal-dim text-[10px]">Current P/E</div>
           <div className="text-terminal-amber num text-lg">{fmtNum(data.current_pe)}</div>
@@ -565,8 +565,10 @@ function HistoricalPETab({ symbol }: { symbol: string }) {
           </div>
         </div>
       </div>
-      <div style={{ width: "100%", height: 240 }}>
-        <ResponsiveContainer>
+      {/* Grows with the panel instead of sitting at a fixed 240px. The minimum
+          keeps the axes legible when the panel is docked short. */}
+      <div className="flex-1 min-h-[160px]">
+        <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data.series}>
             <CartesianGrid stroke="#1a1a1a" />
             <XAxis dataKey="date" stroke="#888" tick={{ fontSize: 10 }} minTickGap={30} />
@@ -583,7 +585,7 @@ function HistoricalPETab({ symbol }: { symbol: string }) {
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <div className="text-[10px] text-terminal-dim mt-1">
+      <div className="text-[10px] text-terminal-dim mt-1 shrink-0">
         Blue dashed line = {data.years}y median P/E. Negative "vs Median" means current valuation is below historical norm (potentially cheap).
       </div>
     </div>
@@ -644,8 +646,8 @@ function NotesTab({ symbol }: { symbol: string }) {
   }
 
   return (
-    <div className="p-2 text-xs grid grid-cols-12 gap-2">
-      <div className="col-span-7 panel p-2 flex flex-col">
+    <div className="p-2 text-xs grid grid-cols-12 gap-2 h-full min-h-0">
+      <div className="col-span-7 panel p-2 flex flex-col min-h-0 overflow-y-auto">
         <div className="text-terminal-amber text-[10px] uppercase tracking-wider mb-1">
           {editingId !== null ? `Editing note #${editingId}` : `New note for ${symbol}`}
         </div>
@@ -675,7 +677,9 @@ function NotesTab({ symbol }: { symbol: string }) {
         </div>
         {err && <div className="text-terminal-red mt-2">{err}</div>}
       </div>
-      <div className="col-span-5 overflow-y-auto" style={{ maxHeight: 380 }}>
+      {/* Scrolls within whatever height the panel has, rather than capping at
+          a fixed 380px that both overflows a short dock and wastes a tall one. */}
+      <div className="col-span-5 min-h-0 overflow-y-auto">
         <div className="text-terminal-amber text-[10px] uppercase tracking-wider mb-1">
           Journal ({notes.length})
         </div>
