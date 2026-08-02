@@ -30,6 +30,7 @@ from app.routes import (
 )
 from app.scheduler import start_scheduler
 from app.services import supply_chain_service as scs
+from app.utils.cache import get_cache
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,6 +49,9 @@ async def lifespan(app: FastAPI):
     # Idempotent: only inserts rows that don't already exist.
     scs.seed_default_links()
     duck.init_db()
+    swept = get_cache().sweep_expired()
+    if swept:
+        log.info("Dropped %d expired cache entries", swept)
     global _scheduler
     _scheduler = start_scheduler()
     log.info("Terminal backend ready")

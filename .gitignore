@@ -27,6 +27,8 @@ build/
 
 # Data (local DBs, parquet, cached fundamentals)
 data/*.db
+data/*.db-wal
+data/*.db-shm
 data/*.sqlite
 data/*.sqlite3
 data/*.duckdb

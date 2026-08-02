@@ -31,10 +31,20 @@ class Settings(BaseSettings):
 
     sqlite_path: str = "data/terminal.db"
     duckdb_path: str = "data/analytics.duckdb"
+    # Upstream response cache. Deliberately a separate file from sqlite_path:
+    # cache churn is high-volume and short-lived, and keeping it out of the
+    # records DB avoids write contention with the scheduler's alert evaluation.
+    cache_path: str = "data/cache.db"
 
     @property
     def sqlite_full_path(self) -> Path:
         p = REPO_ROOT / self.sqlite_path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def cache_full_path(self) -> Path:
+        p = REPO_ROOT / self.cache_path
         p.parent.mkdir(parents=True, exist_ok=True)
         return p
 

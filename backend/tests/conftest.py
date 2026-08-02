@@ -15,6 +15,7 @@ if str(BACKEND_ROOT) not in sys.path:
 _TMP = Path(tempfile.mkdtemp(prefix="terminal-tests-"))
 os.environ.setdefault("SQLITE_PATH", str(_TMP / "test.db"))
 os.environ.setdefault("DUCKDB_PATH", str(_TMP / "test.duckdb"))
+os.environ.setdefault("CACHE_PATH", str(_TMP / "test-cache.db"))
 # Don't fire real network in tests by default.
 os.environ.setdefault("ALPHAVANTAGE_API_KEY", "")
 os.environ.setdefault("TELEGRAM_BOT_TOKEN", "")
