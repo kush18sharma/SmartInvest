@@ -14,6 +14,21 @@ from app.utils.symbols import classify, display_currency, is_indian, normalize
 log = logging.getLogger(__name__)
 
 
+def _as_date(value: Any) -> date:
+    """
+    Coerce a trade_date to `date`.
+
+    The transactions table declares `trade_date DATE` and the connection is
+    opened with `detect_types=PARSE_DECLTYPES`, so rows read back from SQLite
+    already carry `datetime.date`. Values that have not made the round trip
+    (CSV import rows, caller-supplied literals) are still strings. Accept both
+    rather than assuming either.
+    """
+    if isinstance(value, date):
+        return value
+    return datetime.strptime(str(value), "%Y-%m-%d").date()
+
+
 # ----- Transaction CRUD -------------------------------------------------------
 
 def add_transaction(
@@ -308,12 +323,12 @@ def realized_gains_report() -> dict[str, Any]:
             })
         else:
             qty_to_match = t["quantity"]
-            sell_date = datetime.strptime(t["trade_date"], "%Y-%m-%d").date()
+            sell_date = _as_date(t["trade_date"])
             sell_price = t["price"]
             while qty_to_match > 1e-9 and lots:
                 lot = lots[0]
                 take = min(lot["qty_remaining"], qty_to_match)
-                buy_date = datetime.strptime(lot["date"], "%Y-%m-%d").date()
+                buy_date = _as_date(lot["date"])
                 holding_days = (sell_date - buy_date).days
                 term = "LTCG" if holding_days > 365 else "STCG"
                 cost = take * lot["price"]
@@ -385,7 +400,7 @@ def portfolio_xirr() -> dict[str, Any]:
     txs = list_transactions()
     by_ccy: dict[str, list[tuple[date, float]]] = {}
     for t in txs:
-        d = datetime.strptime(t["trade_date"], "%Y-%m-%d").date()
+        d = _as_date(t["trade_date"])
         amount = t["quantity"] * t["price"]
         if t["side"] == "BUY":
             amount = -(amount + t["fees"])

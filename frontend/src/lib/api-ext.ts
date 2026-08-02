@@ -147,12 +147,30 @@ export interface SupplyGraphResponse {
   edges: GraphEdge[];
 }
 
+// ---- Batch quotes (used by Dependencies panel for per-node 1D change) ----
+export interface BatchQuote {
+  symbol: string;
+  last: number | null;
+  change: number | null;
+  change_pct: number | null;
+  currency: string | null;
+}
+export type BatchQuoteMap = Record<string, BatchQuote | null>;
+
 // ---- API extensions ----
 export const apiExt = {
   peers: (sym: string, limit = 10) =>
     http<PeersResponse>(`/fundamentals/${encodeURIComponent(sym)}/peers?limit=${limit}`),
   historicalPE: (sym: string, years = 8) =>
     http<HistoricalPEResponse>(`/fundamentals/${encodeURIComponent(sym)}/historical-pe?years=${years}`),
+
+  // Pulls 1D-change for a list of tickers in a single round-trip. Backend
+  // caps at 50 per call and returns null for any symbol it can't resolve.
+  batchQuotes: (symbols: string[]) => {
+    const csv = symbols.map((s) => s.trim().toUpperCase()).filter(Boolean).join(",");
+    if (!csv) return Promise.resolve({} as BatchQuoteMap);
+    return http<BatchQuoteMap>(`/quote/batch?symbols=${encodeURIComponent(csv)}`);
+  },
 
   notes: {
     list: (sym?: string) =>

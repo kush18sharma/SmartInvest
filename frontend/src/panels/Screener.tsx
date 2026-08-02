@@ -208,7 +208,9 @@ export function Screener({ onSelect }: Props) {
                     <td className="py-1 px-2 font-bold text-terminal-amber">{r.symbol}</td>
                     <td className="py-1 px-2 text-terminal-dim">{r.sector || "—"}</td>
                     {COLUMNS.map((c) => {
-                      const v = (r as Record<string, number | null | string>)[c.key] as number | null;
+                      const v = (r as unknown as Record<string, number | null | string>)[c.key] as
+                        | number
+                        | null;
                       let s: string;
                       if (c.fmt === "compact") s = fmtCompact(v);
                       else if (c.fmt === "pct") s = v !== null && v !== undefined ? `${(v * 100).toFixed(2)}%` : "—";

@@ -1,6 +1,8 @@
-# Personal Bloomberg Terminal
+# InvestSmart
 
 A local, web-based investment terminal for **US equities + ETFs** and **Indian NSE/BSE stocks**, optimised for **long-term value/fundamentals investing**. All free data sources, runs entirely on your laptop.
+
+Installs as `InvestSmart.app` in `~/Applications` (see [Running as a Mac app](#running-as-a-mac-app)); the project directory is still named `terminal/`.
 
 ## What's inside
 
@@ -20,6 +22,8 @@ A local, web-based investment terminal for **US equities + ETFs** and **Indian N
 | 11 | PDF tear-sheet export (reportlab) | done |
 | 12 | CSV-driven universe expansion (drop your own files in `data/universes/`) | done |
 | 13 | Pytest suite for XIRR / FIFO gains / DCF / screener filters / symbols | done |
+| 14 | Supply-chain links per ticker + multi-lane Dependencies graph | done |
+| 15 | Single-process production mode + `InvestSmart.app` launcher | done |
 
 ## Quick start
 
@@ -73,11 +77,12 @@ FastAPI
 - `Alt+4`  — News
 - `Alt+5`  — Alerts
 - `Alt+6`  — Earnings calendar
+- `Alt+7`  — Dependencies (supply-chain graph)
 - `↑/↓` / `Enter`  — navigate / select in search dropdown
 
 ## Research view — Fundamentals tabs
 
-Each ticker now exposes seven tabs:
+Each ticker now exposes eight tabs:
 
 1. **Ratios** — full Bloomberg-style ratios grid with color cues for value-investing thresholds
 2. **Statements** — income / balance / cash-flow over the last 5 years (yfinance)
@@ -85,9 +90,36 @@ Each ticker now exposes seven tabs:
 4. **Valuation** — DCF (adjustable growth / discount / terminal) + Graham number + upside %
 5. **Peers** — top-N sector-mates side-by-side with median row and `(diff vs median)` deltas
 6. **History** — trailing P/E over 8 years with median reference line + cheap-vs-history pct
-7. **Notes** — per-ticker research journal (timestamped, tagged, searchable)
+7. **Supply** — customer/supplier links you record per ticker, with a `view as graph →` jump into Dependencies
+8. **Notes** — per-ticker research journal (timestamped, tagged, searchable)
 
 A `[pdf]` link in the header downloads a one-page PDF tear-sheet of the above for the active ticker.
+
+## Dependencies view
+
+`Alt+7` opens a multi-lane supply-chain graph. Each lane renders one ticker's customer/supplier
+network to an adjustable depth; nodes are badged with their 1-day change, fetched through the
+batched `/api/quote/batch` endpoint (max 50 tickers per call) so a wide graph stays one round-trip.
+Clicking a node opens an inline card with its quote and a one-month sparkline.
+
+Links are seeded with a small default set and are otherwise yours to curate — add them from the
+**Supply** tab of any ticker's Fundamentals panel.
+
+## Running as a Mac app
+
+```bash
+make build        # bundle the frontend into frontend/dist/
+make app          # install ~/Applications/InvestSmart.app
+```
+
+The `.app` is a thin launcher: it runs `make start` (idempotent) to bring up a single FastAPI
+process on `127.0.0.1:8000` serving both the API and the built frontend, then opens your browser.
+Launch it from Spotlight with `Cmd+Space` → `InvestSmart`.
+
+```bash
+make start / stop / restart / status / logs   # manage the background server
+make uninstall-app                            # remove the .app
+```
 
 ## Optional integrations (add to `terminal/backend/.env`)
 
@@ -169,11 +201,11 @@ terminal/
 │   │   ├── config.py            Pydantic settings from .env
 │   │   ├── routes/              quotes, watchlist, fundamentals, portfolio,
 │   │   │                        screener, alerts, news, notes, earnings,
-│   │   │                        notifications
+│   │   │                        notifications, supply_chain
 │   │   ├── services/            yfinance, news, analytics, portfolio,
 │   │   │                        screener, alerts, peers, historical_pe,
 │   │   │                        notes, earnings, alphavantage, notifier,
-│   │   │                        tearsheet, performance
+│   │   │                        tearsheet, performance, supply_chain
 │   │   ├── db/                  sqlite + duckdb schemas
 │   │   ├── utils/               cache, symbol normalisation
 │   │   └── scheduler.py         nightly universe + 30min alerts
@@ -188,9 +220,10 @@ terminal/
 │   │   ├── components/          CommandBar
 │   │   ├── panels/              Watchlist, Chart, QuotePanel, Fundamentals
 │   │   │                        (Ratios|Statements|Quality|Valuation|Peers|
-│   │   │                         History|Notes), Portfolio (Overview|Performance|
-│   │   │                         Transactions|Allocation|Tax), Screener, News,
-│   │   │                         Alerts (with notifier status), Earnings
+│   │   │                         History|Supply|Notes), Portfolio (Overview|
+│   │   │                         Performance|Transactions|Allocation|Tax),
+│   │   │                         Screener, News, Alerts (with notifier status),
+│   │   │                         Earnings, Dependencies
 │   │   ├── lib/api.ts           Original typed API client
 │   │   ├── lib/api-ext.ts       Extension types + endpoints (peers, history,
 │   │   │                        notes, earnings, notifications, tearsheet)
@@ -202,7 +235,9 @@ terminal/
 │   ├── sample_transactions.csv
 │   ├── terminal.db              SQLite (gitignored)
 │   └── analytics.duckdb         DuckDB (gitignored)
-└── Makefile                     setup, dev, test, load-universe, clean
+├── scripts/
+│   └── install-mac-app.sh       Builds ~/Applications/InvestSmart.app
+└── Makefile                     setup, dev, build, start/stop, app, test, clean
 ```
 
 ## Future ideas

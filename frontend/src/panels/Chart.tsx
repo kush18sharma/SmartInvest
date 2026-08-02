@@ -43,6 +43,7 @@ export function Chart({ symbol }: Props) {
   const [period, setPeriod] = useState<Period>("1y");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [change, setChange] = useState<{ abs: number; pct: number; from: number; to: number } | null>(null);
 
   // Init chart once
   useEffect(() => {
@@ -141,13 +142,31 @@ export function Chart({ symbol }: Props) {
         chartRef.current?.timeScale().fitContent();
 
         if (candles.length === 0) {
+          setChange(null);
           setErr(intraday
             ? "No intraday bars (market closed or symbol has no intraday feed)"
             : "No price history available"
           );
+        } else {
+          // % change across the visible window: first bar's open → last bar's close.
+          // Using `open` of the first bar (rather than its close) makes "1d" feel
+          // like the conventional day-change reading.
+          const from = candles[0].open;
+          const to = candles[candles.length - 1].close;
+          if (from > 0 && Number.isFinite(from) && Number.isFinite(to)) {
+            const abs = to - from;
+            const pct = (abs / from) * 100;
+            setChange({ abs, pct, from, to });
+          } else {
+            setChange(null);
+          }
         }
       })
-      .catch((e) => !cancelled && setErr(e.message))
+      .catch((e) => {
+        if (cancelled) return;
+        setErr(e.message);
+        setChange(null);
+      })
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -177,8 +196,21 @@ export function Chart({ symbol }: Props) {
       </div>
       <div className="relative flex-1 min-h-0">
         <div ref={containerRef} className="absolute inset-0" />
+        {change && !err && (
+          <div
+            className="absolute top-2 left-2 text-xs font-mono pointer-events-none select-none bg-black/70 px-2 py-1 rounded border border-terminal-border"
+            style={{ zIndex: 50 }}
+          >
+            <span className="text-terminal-dim mr-1">{period.toUpperCase()}</span>
+            <span className={change.pct >= 0 ? "text-terminal-green" : "text-terminal-red"}>
+              {change.pct >= 0 ? "▲" : "▼"} {change.pct >= 0 ? "+" : ""}
+              {change.abs.toFixed(2)} ({change.pct >= 0 ? "+" : ""}
+              {change.pct.toFixed(2)}%)
+            </span>
+          </div>
+        )}
         {loading && (
-          <div className="absolute top-2 left-2 text-xs text-terminal-amber">loading…</div>
+          <div className="absolute top-2 right-2 text-xs text-terminal-amber">loading…</div>
         )}
         {err && (
           <div className="absolute inset-0 flex items-center justify-center text-xs text-terminal-red">

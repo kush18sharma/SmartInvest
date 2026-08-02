@@ -820,14 +820,14 @@ function SupplyTab({ symbol, onSelect }: { symbol: string; onSelect?: (s: string
         </div>
         <div className="flex items-center gap-2">
           <a
-            href="#network"
+            href="#dependencies"
             onClick={(e) => {
               e.preventDefault();
               // Dispatch a custom event the Terminal layout listens for. Avoids
               // having to plumb a navigate callback through every Fundamentals
               // tab just for this one link.
               window.dispatchEvent(
-                new CustomEvent("terminal:navigate", { detail: { view: "network" } })
+                new CustomEvent("terminal:navigate", { detail: { view: "dependencies" } })
               );
             }}
             className="text-terminal-blue text-[11px] hover:underline"

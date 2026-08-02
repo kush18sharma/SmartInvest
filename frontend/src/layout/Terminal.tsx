@@ -8,10 +8,10 @@ import { Screener } from "../panels/Screener";
 import { News } from "../panels/News";
 import { Alerts } from "../panels/Alerts";
 import { Earnings } from "../panels/Earnings";
-import { Network } from "../panels/Network";
+import { Dependencies } from "../panels/Dependencies";
 import { CommandBar } from "../components/CommandBar";
 
-type View = "research" | "portfolio" | "screener" | "news" | "alerts" | "earnings" | "network";
+type View = "research" | "portfolio" | "screener" | "news" | "alerts" | "earnings" | "dependencies";
 
 export function Terminal() {
   const [symbol, setSymbol] = useState<string>("AAPL");
@@ -27,7 +27,7 @@ export function Terminal() {
       if (e.altKey && e.key === "4") setView("news");
       if (e.altKey && e.key === "5") setView("alerts");
       if (e.altKey && e.key === "6") setView("earnings");
-      if (e.altKey && e.key === "7") setView("network");
+      if (e.altKey && e.key === "7") setView("dependencies");
     }
     window.addEventListener("keydown", onKey);
     // Cross-panel navigation: child panels (e.g. Fundamentals → "view as graph")
@@ -48,7 +48,7 @@ export function Terminal() {
     <div className="h-screen w-screen flex flex-col bg-terminal-bg text-terminal-text overflow-hidden">
       <header className="flex items-center justify-between px-3 py-2 border-b border-terminal-border bg-terminal-panelAlt">
         <div className="flex items-center gap-4">
-          <span className="text-terminal-amber font-bold text-sm tracking-widest">TERMINAL</span>
+          <span className="text-terminal-amber font-bold text-sm tracking-widest">INVESTSMART</span>
           <CommandBar onSubmit={(s) => { setSymbol(s); setView("research"); }} />
         </div>
         <nav className="flex items-center gap-1">
@@ -58,7 +58,7 @@ export function Terminal() {
           <NavBtn label="News" active={view === "news"} onClick={() => setView("news")} hint="Alt+4" />
           <NavBtn label="Alerts" active={view === "alerts"} onClick={() => setView("alerts")} hint="Alt+5" />
           <NavBtn label="Earnings" active={view === "earnings"} onClick={() => setView("earnings")} hint="Alt+6" />
-          <NavBtn label="Network" active={view === "network"} onClick={() => setView("network")} hint="Alt+7" />
+          <NavBtn label="Dependencies" active={view === "dependencies"} onClick={() => setView("dependencies")} hint="Alt+7" />
         </nav>
       </header>
 
@@ -97,8 +97,8 @@ export function Terminal() {
             <Earnings onSelect={(s) => { setSymbol(s); setView("research"); }} />
           </div>
         )}
-        {view === "network" && (
-          <Network
+        {view === "dependencies" && (
+          <Dependencies
             symbol={symbol}
             onSelect={setSymbol}
             onOpenResearch={(s) => {

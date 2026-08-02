@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.config import get_settings
+from app.config import REPO_ROOT, get_settings
 from app.db import duck, sqlite as sql
 from app.db.notes_schema import ensure_notes_table
 from app.db.supply_chain_schema import ensure_supply_chain_table
@@ -55,7 +59,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="Personal Bloomberg Terminal",
+        title="InvestSmart",
         version="0.2.0",
         lifespan=lifespan,
     )
@@ -90,6 +94,47 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router)
     app.include_router(supply_chain.router)
 
+    # Serve the built React frontend from the same origin when present.
+    # Lets the whole terminal run as a single process on a single port —
+    # no Vite dev server, no CORS, no HMR cache. API routes still take
+    # precedence because they were registered above.
+    dist_dir = REPO_ROOT / "frontend" / "dist"
+    if dist_dir.is_dir():
+        assets_dir = dist_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount(
+                "/assets",
+                StaticFiles(directory=str(assets_dir)),
+                name="assets",
+            )
+
+        index_path = dist_dir / "index.html"
+
+        @app.get("/{full_path:path}")
+        def spa_fallback(full_path: str):
+            # Never shadow API endpoints (404 here lets FastAPI's normal
+            # 404 path apply if a route was missing).
+            if full_path.startswith("api/"):
+                raise HTTPException(status_code=404)
+
+            # Allow direct access to bundled static files (favicon,
+            # vite.svg, manifest, etc.) before falling back to the SPA.
+            candidate = (dist_dir / full_path).resolve()
+            try:
+                candidate.relative_to(dist_dir.resolve())
+            except ValueError:
+                # Path traversal attempt — refuse and fall back to SPA.
+                return FileResponse(index_path)
+            if candidate.is_file():
+                return FileResponse(candidate)
+
+            return FileResponse(index_path)
+    else:
+        log.warning(
+            "frontend/dist not found — UI will not be served. "
+            "Run `make build` (or `npm run build` in frontend/) to build it."
+        )
+
     return app
 
 
@@ -100,11 +145,15 @@ def main() -> None:
     import uvicorn
 
     settings = get_settings()
+    # Reload is great for dev (auto-reload on .py edits) but a foot-gun
+    # in prod: it spawns a watcher, doubles processes, and re-runs
+    # lifespan on every save. Toggle with TERMINAL_RELOAD=1 if needed.
+    reload = os.environ.get("TERMINAL_RELOAD", "0") == "1"
     uvicorn.run(
         "app.main:app",
         host=settings.backend_host,
         port=settings.backend_port,
-        reload=True,
+        reload=reload,
     )
 
 
