@@ -218,4 +218,16 @@ export const apiExt = {
     remove: (id: number) =>
       http<{ deleted: number }>(`/supply-chain/${id}`, { method: "DELETE" }),
   },
+
+  layout: {
+    // dockview owns this shape and changes it across releases, so we pass it
+    // through untyped rather than pinning ourselves to their internals.
+    get: () => http<{ layout: Record<string, unknown> | null }>("/layout"),
+    save: (layout: Record<string, unknown>) =>
+      http<{ ok: true }>("/layout", {
+        method: "PUT",
+        body: JSON.stringify({ layout }),
+      }),
+    reset: () => http<{ reset: boolean }>("/layout", { method: "DELETE" }),
+  },
 };
