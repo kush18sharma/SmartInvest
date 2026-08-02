@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearch } from "../lib/queries";
 import { useDebounce } from "../hooks/useDebounce";
+import { useTerminal } from "../lib/terminal-context";
 
-interface Props {
-  onSubmit: (symbol: string) => void;
-}
-
-export function CommandBar({ onSubmit }: Props) {
+export function CommandBar() {
+  const { navigate } = useTerminal();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -37,7 +35,7 @@ export function CommandBar({ onSubmit }: Props) {
   }, [debounced]);
 
   function commit(sym: string) {
-    onSubmit(sym.toUpperCase());
+    navigate("research", sym);
     setQ("");
     setOpen(false);
     inputRef.current?.blur();

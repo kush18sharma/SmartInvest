@@ -16,6 +16,7 @@ import {
   useValuation,
 } from "../lib/queries";
 import { fmtCompact, fmtNum, fmtPct, colorClass } from "../lib/format";
+import { useTerminal } from "../lib/terminal-context";
 import {
   LineChart,
   Line,
@@ -709,6 +710,7 @@ function NotesTab({ symbol }: { symbol: string }) {
 
 // ---- Supply chain dependency map ----
 function SupplyTab({ symbol, onSelect }: { symbol: string; onSelect?: (s: string) => void }) {
+  const { navigate } = useTerminal();
   const [showAdd, setShowAdd] = useState(false);
   const [direction, setDirection] = useState<"buy" | "sell">("buy");
   const [counterparty, setCounterparty] = useState("");
@@ -777,12 +779,7 @@ function SupplyTab({ symbol, onSelect }: { symbol: string; onSelect?: (s: string
             href="#dependencies"
             onClick={(e) => {
               e.preventDefault();
-              // Dispatch a custom event the Terminal layout listens for. Avoids
-              // having to plumb a navigate callback through every Fundamentals
-              // tab just for this one link.
-              window.dispatchEvent(
-                new CustomEvent("terminal:navigate", { detail: { view: "dependencies" } })
-              );
+              navigate("dependencies");
             }}
             className="text-terminal-blue text-[11px] hover:underline"
             title="Open the same data as an interactive graph"

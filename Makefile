@@ -207,6 +207,16 @@ stop:
 	else \
 		echo "Not running."; \
 	fi
+	@# The PID file is lost if the shell that ran `make start` is killed, which
+	@# leaves a process holding :8000 that `make start` then cannot bind over.
+	@ORPHANS=$$(lsof -ti :8000 2>/dev/null || true); \
+	if [ -n "$$ORPHANS" ]; then \
+		echo "Reclaiming port 8000 from untracked pid(s): $$ORPHANS"; \
+		kill $$ORPHANS 2>/dev/null || true; \
+		sleep 1; \
+		STILL=$$(lsof -ti :8000 2>/dev/null || true); \
+		[ -n "$$STILL" ] && kill -9 $$STILL 2>/dev/null || true; \
+	fi
 
 restart: stop start
 
