@@ -24,6 +24,7 @@ Installs as `InvestSmart.app` in `~/Applications` (see [Running as a Mac app](#r
 | 13 | Pytest suite for XIRR / FIFO gains / DCF / screener filters / symbols | done |
 | 14 | Supply-chain links per ticker + multi-lane Dependencies graph | done |
 | 15 | Single-process production mode + `InvestSmart.app` launcher | done |
+| 16 | SQLite-backed cache, TanStack Query data layer, screen registry, dockable workspace, command bar | done |
 
 ## Quick start
 
@@ -50,8 +51,8 @@ The first time you visit the **Screener**, click **Load Universe** to pull curre
 ## Stack
 
 - **Backend**: Python 3.11+, FastAPI, yfinance, DuckDB, SQLite, APScheduler, reportlab
-- **Frontend**: React 18 + TypeScript + Vite + TailwindCSS, TradingView Lightweight Charts, Recharts
-- **Storage**: SQLite (watchlist, transactions, alerts, saved screens, research notes); DuckDB (fundamentals snapshots)
+- **Frontend**: React 18 + TypeScript + Vite + TailwindCSS, TanStack Query, dockview, TradingView Lightweight Charts, Recharts
+- **Storage**: SQLite (watchlist, transactions, alerts, saved screens, research notes, workspace layout); DuckDB (fundamentals snapshots); a separate SQLite `data/cache.db` for the upstream-response cache
 
 ## Architecture
 
@@ -62,25 +63,50 @@ FastAPI
    ├─ yfinance (US + .NS + .BO + crypto)
    ├─ Alpha Vantage  (Indian-ticker fundamentals fallback — optional)
    ├─ Yahoo / Moneycontrol RSS  (news)
-   ├─ SQLite  (watchlist, transactions, alerts, saved screens, notes)
+   ├─ SQLite  (watchlist, transactions, alerts, saved screens, notes, layout)
+   ├─ SQLite  (data/cache.db — upstream responses, survives restarts)
    ├─ DuckDB  (fundamentals snapshots)
    ├─ Telegram + macOS osascript  (alert notifications — optional)
    └─ APScheduler  (nightly universe refresh + 30-min alert eval)
 ```
 
+## Workspace
+
+Screens live in a dockable workspace rather than a fixed grid. Drag a tab to split a group, stack
+it beside another screen, or pull it into its own column. The arrangement is saved to SQLite through
+`/api/layout` and restored on the next launch; **Reset** in the top-right restores the default
+(watchlist rail, chart over fundamentals, quote over symbol news). A saved layout naming a screen
+that no longer exists is discarded rather than half-applied, so renaming a screen cannot wedge the UI.
+
+Because docked panels stay mounted, the Fundamentals and Portfolio tab selections survive switching
+between screens.
+
+Every screen is declared once in [`frontend/src/lib/screens.ts`](frontend/src/lib/screens.ts) — the
+nav bar, `Alt+N` bindings, command bar and dock all read from that array, and each screen is a lazy
+chunk so you only download the ones you open.
+
+## Command bar
+
+`/` or `Cmd/Ctrl+K` focuses it. It takes tickers and commands:
+
+| Input | Result |
+|-------|--------|
+| `nvda` | switch the active symbol (retargets the focused screen, or opens Chart) |
+| `fa` | focus Fundamentals — every screen's aliases work (`pf`, `scr`, `wl`, `q`, `deps`, …) |
+| `news add` | open News beside the focused panel instead of replacing it |
+| `msft chart` | open Chart on MSFT |
+| `earnings below` | dock Earnings under the focused panel |
+
+Placement verbs are `add`/`split`/`right`, `left`, `above`/`up`, `below`/`down` and `tab`/`here`.
+`↑/↓` moves through the dropdown, `Enter` runs the highlighted row, `Esc` dismisses it.
+
 ## Keyboard shortcuts
 
-- `/` or `Cmd/Ctrl+K`  — focus the symbol search bar
-- `Alt+1`  — Research (chart + fundamentals + news)
-- `Alt+2`  — Portfolio
-- `Alt+3`  — Screener
-- `Alt+4`  — News
-- `Alt+5`  — Alerts
-- `Alt+6`  — Earnings calendar
-- `Alt+7`  — Dependencies (supply-chain graph)
-- `↑/↓` / `Enter`  — navigate / select in search dropdown
+- `/` or `Cmd/Ctrl+K`  — focus the command bar
+- `Alt+1` … `Alt+9`, `Alt+0`  — Chart, Portfolio, Screener, News, Alerts, Earnings, Dependencies, Fundamentals, Watchlist, Quote
+- `↑/↓` / `Enter`  — navigate / select in the dropdown
 
-## Research view — Fundamentals tabs
+## Fundamentals — tabs
 
 Each ticker now exposes eight tabs:
 
@@ -180,13 +206,13 @@ Filename (uppercase, no extension) becomes the universe name. Two starter expans
 make test
 ```
 
-Covers XIRR Newton-Raphson, FIFO realized gains classification (LTCG vs STCG, US vs India), DCF + Graham, screener filter validation against allow-list injection, symbol normalization, TTL cache behavior, and notifier safety (no-config returns False, AppleScript sanitization).
+Covers XIRR Newton-Raphson, FIFO realized gains classification (LTCG vs STCG, US vs India), DCF + Graham, screener filter validation against allow-list injection, symbol normalization, TTL cache behavior (including survival across instances), layout persistence, and notifier safety (no-config returns False, AppleScript sanitization).
 
 ## Trade-offs to know
 
 - **Data freshness**: yfinance gives EOD or 15-min delayed. Real-time / intraday requires broker APIs (Zerodha Kite for India, Alpaca for US) — deliberately skipped because long-term value investing doesn't need them.
 - **Indian small-cap fundamentals**: yfinance is patchy below mid-cap. Alpha Vantage fallback fills sector/ratios/EPS for `.NS/.BO`; free tier = 25 calls/day, cached 24h. For Tijori/Trendlyne-grade depth, add a paid API later.
-- **Free API limits**: yfinance is unofficial (it can break with Yahoo changes). All upstream calls are wrapped in caching (15-min quotes, 6h charts, 24h statements / Alpha Vantage / earnings) to minimize calls.
+- **Free API limits**: yfinance is unofficial (it can break with Yahoo changes). All upstream calls are wrapped in caching (15-min quotes, 6h charts, 24h statements / Alpha Vantage / earnings), now persisted in `data/cache.db` so a restart no longer re-burns the Alpha Vantage daily quota.
 - **Single-user, local-only**: backend binds to `127.0.0.1` only — never expose this to the internet. No auth.
 - **Mixed-currency totals**: portfolio totals are kept per-currency. We don't auto-FX-convert because that quietly hides risk.
 - **Telegram + desktop**: optional. Telegram works on any OS; the desktop banner is macOS-only (osascript with sanitized inputs, no shell invocation).
@@ -201,13 +227,13 @@ terminal/
 │   │   ├── config.py            Pydantic settings from .env
 │   │   ├── routes/              quotes, watchlist, fundamentals, portfolio,
 │   │   │                        screener, alerts, news, notes, earnings,
-│   │   │                        notifications, supply_chain
+│   │   │                        notifications, supply_chain, layout
 │   │   ├── services/            yfinance, news, analytics, portfolio,
 │   │   │                        screener, alerts, peers, historical_pe,
 │   │   │                        notes, earnings, alphavantage, notifier,
-│   │   │                        tearsheet, performance, supply_chain
+│   │   │                        tearsheet, performance, supply_chain, layout
 │   │   ├── db/                  sqlite + duckdb schemas
-│   │   ├── utils/               cache, symbol normalisation
+│   │   ├── utils/               SQLite-backed TTL cache, symbol normalisation
 │   │   └── scheduler.py         nightly universe + 30min alerts
 │   ├── tests/                   pytest: symbols, xirr, dcf, realized-gains,
 │   │                            screener-filters, cache, notifier
@@ -216,7 +242,8 @@ terminal/
 │   └── .env.example
 ├── frontend/
 │   ├── src/
-│   │   ├── layout/Terminal.tsx
+│   │   ├── layout/              Terminal (chrome + nav), Dock (dockview host)
+│   │   ├── screens/             one thin adapter per registered screen
 │   │   ├── components/          CommandBar
 │   │   ├── panels/              Watchlist, Chart, QuotePanel, Fundamentals
 │   │   │                        (Ratios|Statements|Quality|Valuation|Peers|
@@ -226,23 +253,32 @@ terminal/
 │   │   │                         Earnings, Dependencies
 │   │   ├── lib/api.ts           Original typed API client
 │   │   ├── lib/api-ext.ts       Extension types + endpoints (peers, history,
-│   │   │                        notes, earnings, notifications, tearsheet)
+│   │   │                        notes, earnings, notifications, tearsheet,
+│   │   │                        layout)
+│   │   ├── lib/queries.ts       TanStack Query hooks — the only place panels
+│   │   │                        fetch from (CI rejects raw fetch elsewhere)
+│   │   ├── lib/screens.ts       Screen registry (nav, shortcuts, dock, aliases)
+│   │   ├── lib/commands.ts      Command-bar grammar
+│   │   ├── lib/terminal-context.tsx  Active symbol + dock navigation
+│   │   ├── lib/dock-layout.ts   Default layout + restore guard
 │   │   ├── lib/format.ts
-│   │   └── hooks/               useDebounce
+│   │   └── hooks/               useDebounce, useElementSize
 │   └── package.json
 ├── data/
 │   ├── universes/               CSV-loadable screener universes (auto-discovered)
 │   ├── sample_transactions.csv
 │   ├── terminal.db              SQLite (gitignored)
+│   ├── cache.db                 SQLite upstream cache (gitignored)
 │   └── analytics.duckdb         DuckDB (gitignored)
 ├── scripts/
+│   ├── check-data-layer.sh      CI guard: no fetch() outside src/lib/
 │   └── install-mac-app.sh       Builds ~/Applications/InvestSmart.app
 └── Makefile                     setup, dev, build, start/stop, app, test, clean
 ```
 
 ## Future ideas
 
-- Multi-monitor / saved workspaces
+- Multiple named workspaces (the layout table is already keyed by name)
 - Backtester (`vectorbt` / `backtrader`) once you explore rules-based strategies
 - Currency-translated consolidated totals (with an FX-source-choice setting)
 - Watchlist groups / tags
