@@ -1,6 +1,12 @@
-import { useEffect, useState } from "react";
-import { api, type AlertRow } from "../lib/api";
-import { apiExt, type NotifierStatus } from "../lib/api-ext";
+import { useState } from "react";
+import { apiExt } from "../lib/api-ext";
+import {
+  useAddAlert,
+  useAlerts,
+  useDeleteAlert,
+  useEvaluateAlerts,
+  useNotifierStatus,
+} from "../lib/queries";
 import { fmtNum } from "../lib/format";
 
 const METRICS = [
@@ -13,53 +19,44 @@ const METRICS = [
 const OPS = [">", "<", ">=", "<=", "="];
 
 export function Alerts() {
-  const [alerts, setAlerts] = useState<AlertRow[]>([]);
-  const [err, setErr] = useState<string | null>(null);
   const [form, setForm] = useState({ symbol: "", metric: "price", operator: ">", threshold: "" });
-  const [notif, setNotif] = useState<NotifierStatus | null>(null);
+  const [actionErr, setActionErr] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<string>("");
 
-  async function load() {
-    try {
-      const r = await api.alerts.list();
-      setAlerts(r.alerts);
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }
-  async function loadNotif() {
-    try {
-      setNotif(await apiExt.notifications.status());
-    } catch {
-      /* ignore */
-    }
-  }
-  useEffect(() => { load(); loadNotif(); }, []);
+  const { data, error: listError } = useAlerts();
+  const alerts = data?.alerts ?? [];
+  const { data: notif } = useNotifierStatus();
+
+  // Each mutation invalidates the alerts list, so nothing here reloads by hand.
+  const addMutation = useAddAlert();
+  const deleteMutation = useDeleteAlert();
+  const evaluateMutation = useEvaluateAlerts();
+
+  const err = actionErr ?? (listError ? (listError as Error).message : null);
 
   async function add() {
-    setErr(null);
+    setActionErr(null);
     try {
-      await api.alerts.add(
-        form.symbol.trim().toUpperCase(),
-        form.metric,
-        form.operator,
-        parseFloat(form.threshold),
-      );
+      await addMutation.mutateAsync({
+        symbol: form.symbol.trim().toUpperCase(),
+        metric: form.metric,
+        operator: form.operator,
+        threshold: parseFloat(form.threshold),
+      });
       setForm({ ...form, symbol: "", threshold: "" });
-      load();
     } catch (e) {
-      setErr((e as Error).message);
+      setActionErr((e as Error).message);
     }
   }
 
   async function evalNow() {
+    setActionErr(null);
     try {
-      const r = await api.alerts.evaluate();
+      const r = await evaluateMutation.mutateAsync();
       if (r.triggered.length === 0) alert("No alerts triggered");
       else alert(`${r.triggered.length} alert(s) triggered — notifications dispatched if configured`);
-      load();
     } catch (e) {
-      setErr((e as Error).message);
+      setActionErr((e as Error).message);
     }
   }
 
@@ -170,10 +167,7 @@ export function Alerts() {
                   <td className="py-1 px-2 text-terminal-dim">{a.triggered_at || "—"}</td>
                   <td className="py-1 px-2 text-right">
                     <button
-                      onClick={async () => {
-                        await api.alerts.delete(a.id);
-                        load();
-                      }}
+                      onClick={() => deleteMutation.mutate(a.id)}
                       className="text-terminal-red"
                     >×</button>
                   </td>

@@ -1,5 +1,12 @@
-import { useEffect, useState } from "react";
-import { api, type Filter, type SavedScreen, type ScreenerRow } from "../lib/api";
+import { useState } from "react";
+import { api, type Filter, type SavedScreen } from "../lib/api";
+import {
+  useDeleteScreen,
+  usePrebuiltScreens,
+  useRunScreener,
+  useSaveScreen,
+  useSavedScreens,
+} from "../lib/queries";
 import { fmtCompact, fmtNum } from "../lib/format";
 
 const COLUMNS = [
@@ -29,30 +36,24 @@ export function Screener({ onSelect }: Props) {
     { column: "pe", op: "<", value: 20 },
     { column: "roe", op: ">", value: 0.15 },
   ]);
-  const [results, setResults] = useState<ScreenerRow[]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [saved, setSaved] = useState<SavedScreen[]>([]);
-  const [prebuilt, setPrebuilt] = useState<Record<string, { name: string; filters: Filter[] }>>({});
   const [universeStatus, setUniverseStatus] = useState<string>("");
 
-  useEffect(() => {
-    api.screener.saved().then((r) => setSaved(r.screens)).catch(() => {});
-    api.screener.prebuilt().then((r) => setPrebuilt(r.screens)).catch(() => {});
-  }, []);
+  const saved = useSavedScreens().data?.screens ?? [];
+  const prebuilt = usePrebuiltScreens().data?.screens ?? {};
 
-  async function run() {
-    setRunning(true);
-    setErr(null);
-    try {
-      const r = await api.screener.run(filters, "ALL", 200);
-      setResults(r.results);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setRunning(false);
-    }
+  // The screen runs on demand from the filter form rather than on mount, so
+  // it is a mutation; its result is the panel's table.
+  const runScreener = useRunScreener();
+  const saveScreen = useSaveScreen();
+  const deleteScreen = useDeleteScreen();
+
+  const results = runScreener.data?.results ?? [];
+  const err = runScreener.error ? (runScreener.error as Error).message : null;
+  const running = runScreener.isPending;
+
+  function run() {
+    runScreener.mutate({ filters, universe: "ALL", limit: 200 });
   }
 
   async function loadUniverse() {
@@ -71,8 +72,8 @@ export function Screener({ onSelect }: Props) {
   async function save() {
     const name = prompt("Screen name?");
     if (!name) return;
-    await api.screener.save(name, filters, "ALL");
-    api.screener.saved().then((r) => setSaved(r.screens));
+    // The saved-screens list is invalidated by the mutation.
+    await saveScreen.mutateAsync({ name, filters, universe: "ALL" });
   }
 
   function applyPrebuilt(key: string) {
@@ -174,10 +175,7 @@ export function Screener({ onSelect }: Props) {
                 <div key={s.id} className="flex justify-between py-1 border-b border-terminal-border">
                   <span onClick={() => applySaved(s)} className="cursor-pointer hover:text-terminal-amber">{s.name}</span>
                   <button
-                    onClick={async () => {
-                      await api.screener.delete(s.id);
-                      api.screener.saved().then((r) => setSaved(r.screens));
-                    }}
+                    onClick={() => deleteScreen.mutate(s.id)}
                     className="text-terminal-red"
                   >×</button>
                 </div>

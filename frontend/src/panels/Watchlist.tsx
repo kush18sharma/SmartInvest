@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, type WatchlistItem } from "../lib/api";
+import { useState } from "react";
+import { useAddToWatchlist, useRemoveFromWatchlist, useWatchlist } from "../lib/queries";
 import { fmtCompact, fmtPct, colorClass } from "../lib/format";
 
 interface Props {
@@ -8,40 +8,33 @@ interface Props {
 }
 
 export function Watchlist({ activeSymbol, onSelect }: Props) {
-  const [items, setItems] = useState<WatchlistItem[]>([]);
   const [adding, setAdding] = useState("");
-  const [err, setErr] = useState<string | null>(null);
+  const [addErr, setAddErr] = useState<string | null>(null);
 
-  async function load() {
-    try {
-      const r = await api.watchlist.list();
-      setItems(r.items);
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }
+  // Refetches on a 60s interval and after either mutation, so there is no
+  // manual reload to call from the handlers below.
+  const { data, error } = useWatchlist();
+  const items = data?.items ?? [];
 
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 60_000); // refresh every minute
-    return () => clearInterval(t);
-  }, []);
+  const addMutation = useAddToWatchlist();
+  const removeMutation = useRemoveFromWatchlist();
+
+  const err = addErr ?? (error ? (error as Error).message : null);
 
   async function add() {
-    if (!adding.trim()) return;
-    setErr(null);
+    const symbol = adding.trim().toUpperCase();
+    if (!symbol) return;
+    setAddErr(null);
     try {
-      await api.watchlist.add(adding.trim().toUpperCase());
+      await addMutation.mutateAsync({ symbol });
       setAdding("");
-      load();
     } catch (e) {
-      setErr((e as Error).message);
+      setAddErr((e as Error).message);
     }
   }
 
-  async function remove(id: number) {
-    await api.watchlist.remove(id);
-    load();
+  function remove(id: number) {
+    removeMutation.mutate(id);
   }
 
   return (

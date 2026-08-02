@@ -9,7 +9,7 @@ LOG_FILE := data/terminal.log
 
 .PHONY: help setup setup-backend setup-frontend dev backend frontend build \
         start stop restart status logs app uninstall-app \
-        clean lint test check-python check-node doctor
+        clean lint test check check-python check-node doctor
 
 help:
 	@echo "InvestSmart — make targets"
@@ -33,7 +33,9 @@ help:
 	@echo ""
 	@echo "  Misc"
 	@echo "    load-universe    One-shot: pull S&P 500 + NIFTY 50 fundamentals into DuckDB"
+	@echo "    lint             Typecheck the frontend + enforce the data-layer boundary"
 	@echo "    test             Run backend pytest suite"
+	@echo "    check            lint + test"
 	@echo "    clean            Remove caches"
 
 doctor:
@@ -137,8 +139,14 @@ dev:
 load-universe:
 	cd backend && .venv/bin/python -c "from app.services.screener_service import load_universe; print(load_universe('ALL'))"
 
+lint:
+	cd frontend && npx tsc --noEmit
+	./scripts/check-data-layer.sh
+
 test:
 	cd backend && .venv/bin/python -m pytest
+
+check: lint test
 
 clean:
 	find backend -type d -name "__pycache__" -prune -exec rm -rf {} + 2>/dev/null || true

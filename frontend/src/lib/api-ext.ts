@@ -3,31 +3,8 @@
  * Keeps the original api.ts stable; merged into api.ext.* in components.
  */
 
-const BASE = "/api";
-
-async function http<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    ...opts,
-    headers: {
-      "Content-Type": "application/json",
-      ...(opts.headers || {}),
-    },
-  });
-  if (!res.ok) {
-    let msg = `${res.status} ${res.statusText}`;
-    try {
-      const body = await res.json();
-      if (body && (body.detail || body.message)) {
-        msg = body.detail || body.message;
-      }
-    } catch {
-      /* ignore */
-    }
-    throw new Error(msg);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
+// Shares api.ts's transport so both clients raise the same ApiError.
+import { http } from "./api";
 
 // ---- Peers ----
 export interface PeerRow {
@@ -164,12 +141,24 @@ export const apiExt = {
   historicalPE: (sym: string, years = 8) =>
     http<HistoricalPEResponse>(`/fundamentals/${encodeURIComponent(sym)}/historical-pe?years=${years}`),
 
-  // Pulls 1D-change for a list of tickers in a single round-trip. Backend
-  // caps at 50 per call and returns null for any symbol it can't resolve.
-  batchQuotes: (symbols: string[]) => {
-    const csv = symbols.map((s) => s.trim().toUpperCase()).filter(Boolean).join(",");
-    if (!csv) return Promise.resolve({} as BatchQuoteMap);
-    return http<BatchQuoteMap>(`/quote/batch?symbols=${encodeURIComponent(csv)}`);
+  // Pulls 1D-change for a list of tickers. The backend caps a batch at 50 and
+  // returns null for any symbol it can't resolve; chunking is handled here so
+  // callers can pass an arbitrarily long list.
+  batchQuotes: async (symbols: string[]): Promise<BatchQuoteMap> => {
+    const unique = [
+      ...new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean)),
+    ];
+    if (unique.length === 0) return {};
+
+    const chunks: string[][] = [];
+    for (let i = 0; i < unique.length; i += 50) chunks.push(unique.slice(i, i + 50));
+
+    const results = await Promise.all(
+      chunks.map((chunk) =>
+        http<BatchQuoteMap>(`/quote/batch?symbols=${encodeURIComponent(chunk.join(","))}`)
+      )
+    );
+    return Object.assign({}, ...results) as BatchQuoteMap;
   },
 
   notes: {

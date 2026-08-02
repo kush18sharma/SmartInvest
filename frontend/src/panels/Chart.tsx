@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createChart,
   type IChartApi,
@@ -9,7 +9,7 @@ import {
   type HistogramData,
   ColorType,
 } from "lightweight-charts";
-import { api } from "../lib/api";
+import { useHistory } from "../lib/queries";
 
 // UI button label → backend (period, interval) pair.
 // 1d/1w map to intraday so the user sees price action within the day/week.
@@ -41,9 +41,10 @@ export function Chart({ symbol }: Props) {
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const [period, setPeriod] = useState<Period>("1y");
-  const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [change, setChange] = useState<{ abs: number; pct: number; from: number; to: number } | null>(null);
+
+  const { period: apiPeriod, interval: apiInterval } = PERIOD_TO_API[period];
+  const intraday = isIntraday(period);
+  const { data, error, isFetching } = useHistory(symbol, apiPeriod, apiInterval);
 
   // Init chart once
   useEffect(() => {
@@ -97,81 +98,66 @@ export function Chart({ symbol }: Props) {
     };
   }, []);
 
-  // Load data on symbol/period change.
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setErr(null);
-    const intraday = isIntraday(period);
-    const { period: apiPeriod, interval: apiInterval } = PERIOD_TO_API[period];
+  const toBarTime = (t: string | number): Time =>
+    typeof t === "number" ? (t as UTCTimestamp) : (t as Time);
 
-    // Show time-of-day on intraday, hide it (use BusinessDay axis) on daily+.
+  const series = useMemo(() => {
+    if (!data) return null;
+    const candles: CandlestickData[] = data.bars
+      .filter(
+        (b) => b.open !== null && b.high !== null && b.low !== null && b.close !== null
+      )
+      .map((b) => ({
+        time: toBarTime(b.time),
+        open: b.open as number,
+        high: b.high as number,
+        low: b.low as number,
+        close: b.close as number,
+      }));
+    const vol: HistogramData[] = data.bars.map((b) => ({
+      time: toBarTime(b.time),
+      value: b.volume,
+      color:
+        (b.close ?? 0) >= (b.open ?? 0) ? "rgba(0,255,136,0.4)" : "rgba(255,59,59,0.4)",
+    }));
+    return { candles, vol };
+  }, [data]);
+
+  // Push into the chart. lightweight-charts is imperative, so the query owns
+  // the data and this effect only mirrors it onto the series.
+  useEffect(() => {
+    if (!series || !candleRef.current || !volRef.current) return;
+    // Show time-of-day on intraday, hide it (BusinessDay axis) on daily+.
     chartRef.current?.timeScale().applyOptions({
       timeVisible: intraday,
       secondsVisible: false,
     });
+    candleRef.current.setData(series.candles);
+    volRef.current.setData(series.vol);
+    chartRef.current?.timeScale().fitContent();
+  }, [series, intraday]);
 
-    const toBarTime = (t: string | number): Time =>
-      typeof t === "number" ? (t as UTCTimestamp) : (t as Time);
+  // % change across the visible window: first bar's open → last bar's close.
+  // Using `open` of the first bar (rather than its close) makes "1d" feel like
+  // the conventional day-change reading.
+  const change = useMemo(() => {
+    const candles = series?.candles;
+    if (!candles || candles.length === 0) return null;
+    const from = candles[0].open;
+    const to = candles[candles.length - 1].close;
+    if (!(from > 0) || !Number.isFinite(from) || !Number.isFinite(to)) return null;
+    const abs = to - from;
+    return { abs, pct: (abs / from) * 100, from, to };
+  }, [series]);
 
-    api
-      .history(symbol, apiPeriod, apiInterval)
-      .then((r) => {
-        if (cancelled) return;
-        if (!candleRef.current || !volRef.current) return;
-        const candles: CandlestickData[] = r.bars
-          .filter(
-            (b) =>
-              b.open !== null && b.high !== null && b.low !== null && b.close !== null
-          )
-          .map((b) => ({
-            time: toBarTime(b.time),
-            open: b.open as number,
-            high: b.high as number,
-            low: b.low as number,
-            close: b.close as number,
-          }));
-        const vol: HistogramData[] = r.bars.map((b) => ({
-          time: toBarTime(b.time),
-          value: b.volume,
-          color:
-            (b.close ?? 0) >= (b.open ?? 0) ? "rgba(0,255,136,0.4)" : "rgba(255,59,59,0.4)",
-        }));
-        candleRef.current.setData(candles);
-        volRef.current.setData(vol);
-        chartRef.current?.timeScale().fitContent();
-
-        if (candles.length === 0) {
-          setChange(null);
-          setErr(intraday
-            ? "No intraday bars (market closed or symbol has no intraday feed)"
-            : "No price history available"
-          );
-        } else {
-          // % change across the visible window: first bar's open → last bar's close.
-          // Using `open` of the first bar (rather than its close) makes "1d" feel
-          // like the conventional day-change reading.
-          const from = candles[0].open;
-          const to = candles[candles.length - 1].close;
-          if (from > 0 && Number.isFinite(from) && Number.isFinite(to)) {
-            const abs = to - from;
-            const pct = (abs / from) * 100;
-            setChange({ abs, pct, from, to });
-          } else {
-            setChange(null);
-          }
-        }
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setErr(e.message);
-        setChange(null);
-      })
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [symbol, period]);
+  const err =
+    (error && (error as Error).message) ||
+    (series && series.candles.length === 0
+      ? intraday
+        ? "No intraday bars (market closed or symbol has no intraday feed)"
+        : "No price history available"
+      : null);
+  const loading = isFetching;
 
   return (
     // Fills its grid-row (Terminal.tsx pins this row to 3fr of the column).

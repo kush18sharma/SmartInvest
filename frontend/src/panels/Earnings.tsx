@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { apiExt, type EarningsItem } from "../lib/api-ext";
+import { useState } from "react";
+import { useEarningsCalendar } from "../lib/queries";
 import { fmtCompact, fmtNum } from "../lib/format";
 
 interface Props {
@@ -7,25 +7,12 @@ interface Props {
 }
 
 export function Earnings({ onSelect }: Props) {
-  const [items, setItems] = useState<EarningsItem[]>([]);
   const [days, setDays] = useState(30);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
 
-  async function load() {
-    setLoading(true);
-    setErr(null);
-    try {
-      const r = await apiExt.earnings.calendar(days);
-      setItems(r.items);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [days]);
+  const { data, error, isLoading, refetch } = useEarningsCalendar(days);
+  const items = data?.items ?? [];
+  const err = error ? (error as Error).message : null;
+  const loading = isLoading;
 
   return (
     <div className="panel h-full flex flex-col">
@@ -42,7 +29,7 @@ export function Earnings({ onSelect }: Props) {
               {d}d
             </button>
           ))}
-          <button onClick={load} className="btn" title="Refresh">↻</button>
+          <button onClick={() => refetch()} className="btn" title="Refresh">↻</button>
         </div>
       </div>
       <div className="flex-1 overflow-auto p-2">

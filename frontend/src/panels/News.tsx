@@ -1,22 +1,20 @@
-import { useEffect, useState } from "react";
-import { api, type NewsItem } from "../lib/api";
+import { useState } from "react";
+import { useMarketNews, useTickerNews } from "../lib/queries";
 
 interface Props {
   symbol?: string;
 }
 
 export function News({ symbol }: Props) {
-  const [items, setItems] = useState<NewsItem[]>([]);
-  const [err, setErr] = useState<string | null>(null);
   const [region, setRegion] = useState<"US" | "INDIA">("US");
 
-  useEffect(() => {
-    setErr(null);
-    const p = symbol
-      ? api.news.ticker(symbol, 25).then((r) => r.items)
-      : api.news.market(region, 25).then((r) => r.items);
-    p.then(setItems).catch((e) => setErr(e.message));
-  }, [symbol, region]);
+  // Exactly one of these runs; the other is disabled and stays idle.
+  const tickerNews = useTickerNews(symbol ?? "", 25, { enabled: !!symbol });
+  const marketNews = useMarketNews(region, 25, { enabled: !symbol });
+
+  const active = symbol ? tickerNews : marketNews;
+  const items = active.data?.items ?? [];
+  const err = active.error ? (active.error as Error).message : null;
 
   return (
     <div className="panel flex-1 flex flex-col min-h-0">

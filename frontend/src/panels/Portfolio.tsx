@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
-  api,
-  type Allocation,
-  type PerformanceResponse,
-  type Position,
-  type RealizedLot,
-  type Transaction,
-} from "../lib/api";
+  useAddTransaction,
+  useAllocation,
+  useDeleteTransaction,
+  useImportTransactionsCsv,
+  usePerformance,
+  usePortfolioSummary,
+  usePositions,
+  useRealizedGains,
+  useTransactions,
+  useXirr,
+} from "../lib/queries";
 import { fmtCompact, fmtNum, fmtPct, colorClass, fmtMoney } from "../lib/format";
 import {
   PieChart,
@@ -57,31 +61,20 @@ export function Portfolio() {
 }
 
 function Overview() {
-  const [positions, setPositions] = useState<Position[]>([]);
-  const [summary, setSummary] = useState<Awaited<ReturnType<typeof api.portfolio.summary>> | null>(null);
-  const [xirr, setXirr] = useState<Awaited<ReturnType<typeof api.portfolio.xirr>>["xirr"]>({});
-  const [err, setErr] = useState<string | null>(null);
+  const positionsQuery = usePositions();
+  const summaryQuery = usePortfolioSummary();
+  const xirrQuery = useXirr();
 
-  async function load() {
-    setErr(null);
-    try {
-      const [p, s, x] = await Promise.all([
-        api.portfolio.positions(),
-        api.portfolio.summary(),
-        api.portfolio.xirr(),
-      ]);
-      setPositions(p.positions);
-      setSummary(s);
-      setXirr(x.xirr);
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }
-  useEffect(() => { load(); }, []);
+  const positions = positionsQuery.data?.positions ?? [];
+  const summary = summaryQuery.data ?? null;
+  const xirr = xirrQuery.data?.xirr ?? {};
+
+  const err =
+    [positionsQuery.error, summaryQuery.error, xirrQuery.error].find(Boolean) ?? null;
 
   return (
     <div className="p-2 text-xs">
-      {err && <div className="text-terminal-red mb-2">{err}</div>}
+      {err && <div className="text-terminal-red mb-2">{(err as Error).message}</div>}
 
       {summary && (
         <div className="grid grid-cols-4 gap-2 mb-3">
@@ -152,18 +145,9 @@ function Overview() {
 }
 
 function Performance() {
-  const [data, setData] = useState<PerformanceResponse | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    api.portfolio
-      .performance()
-      .then(setData)
-      .catch((e) => setErr((e as Error).message))
-      .finally(() => setLoading(false));
-  }, []);
+  // Cached for 6h, so revisiting the tab no longer re-runs the 10-30s rebuild.
+  const { data, error, isLoading: loading } = usePerformance();
+  const err = error ? (error as Error).message : null;
 
   if (loading) return <div className="p-3 text-xs text-terminal-dim">Loading performance (may take 10-30s on first load)…</div>;
   if (err) return <div className="p-3 text-xs text-terminal-red">{err}</div>;
@@ -243,8 +227,7 @@ function Performance() {
 }
 
 function Transactions() {
-  const [txs, setTxs] = useState<Transaction[]>([]);
-  const [err, setErr] = useState<string | null>(null);
+  const [actionErr, setActionErr] = useState<string | null>(null);
   const [form, setForm] = useState({
     symbol: "",
     side: "BUY" as "BUY" | "SELL",
@@ -256,20 +239,21 @@ function Transactions() {
   });
   const fileRef = useRef<HTMLInputElement>(null);
 
-  async function load() {
-    try {
-      const r = await api.portfolio.listTx();
-      setTxs(r.transactions);
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }
-  useEffect(() => { load(); }, []);
+  const { data, error: listError } = useTransactions();
+  const txs = data?.transactions ?? [];
+
+  // Each of these invalidates the whole /portfolio key prefix, so Overview,
+  // Allocation and Tax all pick the change up without their own reloads.
+  const addTx = useAddTransaction();
+  const deleteTx = useDeleteTransaction();
+  const importCsv = useImportTransactionsCsv();
+
+  const err = actionErr ?? (listError ? (listError as Error).message : null);
 
   async function add() {
-    setErr(null);
+    setActionErr(null);
     try {
-      await api.portfolio.addTx({
+      await addTx.mutateAsync({
         symbol: form.symbol.trim().toUpperCase(),
         side: form.side,
         quantity: parseFloat(form.quantity),
@@ -280,20 +264,18 @@ function Transactions() {
         notes: form.notes,
       });
       setForm({ ...form, symbol: "", quantity: "", price: "", notes: "" });
-      load();
     } catch (e) {
-      setErr((e as Error).message);
+      setActionErr((e as Error).message);
     }
   }
 
   async function importFile(file: File) {
-    setErr(null);
+    setActionErr(null);
     try {
-      const r = await api.portfolio.importCsv(file);
+      const r = await importCsv.mutateAsync(file);
       alert(`Imported ${r.inserted} transactions. ${r.errors.length} errors.`);
-      load();
     } catch (e) {
-      setErr((e as Error).message);
+      setActionErr((e as Error).message);
     }
   }
 
@@ -393,11 +375,8 @@ function Transactions() {
               <td className="py-1 px-2 text-terminal-dim truncate max-w-xs">{t.notes}</td>
               <td className="py-1 px-2 text-right">
                 <button
-                  onClick={async () => {
-                    if (confirm(`Delete transaction ${t.id}?`)) {
-                      await api.portfolio.deleteTx(t.id);
-                      load();
-                    }
+                  onClick={() => {
+                    if (confirm(`Delete transaction ${t.id}?`)) deleteTx.mutate(t.id);
                   }}
                   className="text-terminal-red"
                 >×</button>
@@ -414,11 +393,8 @@ function Transactions() {
 }
 
 function AllocationTab() {
-  const [data, setData] = useState<Allocation | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    api.portfolio.allocation().then(setData).catch((e) => setErr(e.message));
-  }, []);
+  const { data, error } = useAllocation();
+  const err = error ? (error as Error).message : null;
 
   if (err) return <div className="p-2 text-xs text-terminal-red">{err}</div>;
   if (!data) return <div className="p-2 text-xs text-terminal-dim">loading…</div>;
@@ -486,11 +462,9 @@ function AllocChart({ title, data }: { title: string; data: { key: string; value
 }
 
 function TaxTab() {
-  const [data, setData] = useState<{ lots: RealizedLot[]; summary: Record<string, { gain: number; count: number }> } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    api.portfolio.realized().then(setData).catch((e) => setErr(e.message));
-  }, []);
+  const { data, error } = useRealizedGains();
+  const err = error ? (error as Error).message : null;
+
   if (err) return <div className="p-2 text-xs text-terminal-red">{err}</div>;
   if (!data) return <div className="p-2 text-xs text-terminal-dim">loading…</div>;
 

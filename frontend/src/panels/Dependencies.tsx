@@ -13,29 +13,21 @@
  * Bezier curves with arrowheads on the customer end.
  *
  * Each node also carries a 1-day change chip (green/red) sourced from a
- * single batched `/api/quote/batch` call deduped at this parent — so AAPL
- * appearing in two lanes only fetches once.
+ * batched `/api/quote/batch` call — one request per lane rather than one per
+ * node, with the shared query cache collapsing repeats across lanes.
  *
  * Hand-rolled SVG. <30 nodes per lane is the realistic case; a graph
  * library would dwarf the rendering code.
  */
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { type Bar, type Quote } from "../lib/api";
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
-import { api, type Bar, type Quote } from "../lib/api";
-import {
-  apiExt,
   type BatchQuote,
   type BatchQuoteMap,
   type GraphEdge,
   type GraphNode,
-  type SupplyGraphResponse,
 } from "../lib/api-ext";
+import { useBatchQuotes, useHistory, useQuote, useSupplyGraph } from "../lib/queries";
 import { fmtCompact, fmtNum, fmtPct, colorClass } from "../lib/format";
 
 interface Props {
@@ -137,10 +129,6 @@ export function Dependencies({ symbol, onSelect, onOpenResearch }: Props) {
   const [lanes, setLanes] = useState<string[]>([symbol.toUpperCase()]);
   const [depth, setDepth] = useState<number>(2);
   const [addBuf, setAddBuf] = useState<string>("");
-  const [quoteCache, setQuoteCache] = useState<BatchQuoteMap>({});
-  // Symbols we've already requested a quote for (covers in-flight requests so
-  // we don't refire while the first batch is still resolving).
-  const requestedRef = useRef<Set<string>>(new Set());
 
   // Sync external symbol changes (e.g. from CommandBar) into lane 0.
   useEffect(() => {
@@ -153,27 +141,6 @@ export function Dependencies({ symbol, onSelect, onOpenResearch }: Props) {
       return [up, ...filtered].slice(0, MAX_LANES);
     });
   }, [symbol]);
-
-  // Batch-fetch quotes for any new symbols a lane reports. Debounced via
-  // microtask so multiple lanes mounting at once produce a single request.
-  const ensureQuotes = useCallback(async (symbols: string[]) => {
-    const need = symbols.filter(
-      (s) => s && !requestedRef.current.has(s.toUpperCase())
-    );
-    if (need.length === 0) return;
-    need.forEach((s) => requestedRef.current.add(s.toUpperCase()));
-    try {
-      // Backend caps each batch at 50; chunk defensively.
-      for (let i = 0; i < need.length; i += 50) {
-        const chunk = need.slice(i, i + 50);
-        const r = await apiExt.batchQuotes(chunk);
-        setQuoteCache((prev) => ({ ...prev, ...r }));
-      }
-    } catch {
-      // Quote chips just won't render for these symbols. Not fatal.
-      need.forEach((s) => requestedRef.current.delete(s.toUpperCase()));
-    }
-  }, []);
 
   function addLane(raw: string) {
     const sym = raw.trim().toUpperCase();
@@ -306,8 +273,6 @@ export function Dependencies({ symbol, onSelect, onOpenResearch }: Props) {
             key={s}
             symbol={s}
             depth={depth}
-            quotes={quoteCache}
-            onSymbolsLoaded={ensureQuotes}
             onSelect={onSelect}
             onRemove={lanes.length > 1 ? () => removeLane(s) : undefined}
             onOpenResearch={onOpenResearch}
@@ -325,8 +290,6 @@ export function Dependencies({ symbol, onSelect, onOpenResearch }: Props) {
 interface LaneProps {
   symbol: string;
   depth: number;
-  quotes: BatchQuoteMap;
-  onSymbolsLoaded: (symbols: string[]) => void;
   onSelect: (sym: string) => void;
   onOpenResearch?: (sym?: string) => void;
   onRemove?: () => void;
@@ -336,38 +299,27 @@ interface LaneProps {
 function DependencyLane({
   symbol,
   depth,
-  quotes,
-  onSymbolsLoaded,
   onSelect,
   onOpenResearch,
   onRemove,
   isPrimary,
 }: LaneProps) {
-  const [data, setData] = useState<SupplyGraphResponse | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [hoverEdge, setHoverEdge] = useState<GraphEdge | null>(null);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
 
+  const { data, error, isLoading: loading } = useSupplyGraph(symbol, depth);
+  const err = error ? (error as Error).message : null;
+
+  // Each lane badges its own nodes. Lanes overlap rarely, and the shared query
+  // cache dedupes identical node sets, so this stays close to one request per
+  // lane while keeping lanes independent of a parent-held cache.
+  const nodeIds = useMemo(() => (data?.nodes ?? []).map((n) => n.id), [data]);
+  const quotes = useBatchQuotes(nodeIds).data ?? {};
+
+  // Clear the inline node card when the lane's graph changes underneath it.
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setErr(null);
     setSelectedNode(null);
-    apiExt.supplyChain
-      .graph(symbol, depth)
-      .then((r) => {
-        if (cancelled) return;
-        setData(r);
-        // Hand the parent every node-symbol so it can batch-fetch quotes.
-        onSymbolsLoaded(r.nodes.map((n) => n.id));
-      })
-      .catch((e) => !cancelled && setErr((e as Error).message))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [symbol, depth, onSymbolsLoaded]);
+  }, [symbol, depth]);
 
   const { positioned, width, height, levels, minLevel, levelToX, nodeById } = useMemo(() => {
     const nodes = data?.nodes ?? [];
@@ -757,34 +709,16 @@ function NodeInfoCard({
   onRecenter: (sym: string) => void;
   onOpenResearch: (sym: string) => void;
 }) {
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const [bars, setBars] = useState<Bar[] | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Shares the cache with QuotePanel and Chart, so clicking a node the user
+  // already has open elsewhere renders with no request at all.
+  const quoteQuery = useQuote(symbol);
+  const historyQuery = useHistory(symbol, "1mo", "1d");
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setErr(null);
-    setQuote(null);
-    setBars(null);
-    Promise.allSettled([api.quote(symbol), api.history(symbol, "1mo", "1d")])
-      .then(([q, h]) => {
-        if (cancelled) return;
-        if (q.status === "fulfilled") {
-          setQuote(q.value);
-        } else {
-          setErr((q.reason as Error)?.message || "Quote unavailable");
-        }
-        if (h.status === "fulfilled") {
-          setBars(h.value.bars);
-        }
-      })
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [symbol]);
+  const quote = quoteQuery.data ?? null;
+  const bars = historyQuery.data?.bars ?? null;
+  // A missing sparkline is not worth an error banner; only a failed quote is.
+  const err = quoteQuery.error ? (quoteQuery.error as Error).message : null;
+  const loading = quoteQuery.isLoading;
 
   // While the full quote is loading, render the cached batch quote so the
   // user sees price + change_pct instantly.

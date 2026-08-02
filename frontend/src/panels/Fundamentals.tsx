@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Quality, type Ratios, type Statements, type Valuation } from "../lib/api";
+import type { NoteRow, PeerRow, SupplyLink } from "../lib/api-ext";
 import {
-  apiExt,
-  type HistoricalPEResponse,
-  type NoteRow,
-  type PeerRow,
-  type PeersResponse,
-  type SupplyChainResponse,
-  type SupplyLink,
-} from "../lib/api-ext";
+  useAddNote,
+  useAddSupplyLink,
+  useDeleteNote,
+  useHistoricalPE,
+  useNotes,
+  usePeers,
+  useQuality,
+  useRatios,
+  useRemoveSupplyLink,
+  useStatements,
+  useSupplyChain,
+  useUpdateNote,
+  useValuation,
+} from "../lib/queries";
 import { fmtCompact, fmtNum, fmtPct, colorClass } from "../lib/format";
 import {
   LineChart,
@@ -79,12 +85,8 @@ export function Fundamentals({ symbol, onSelect }: Props) {
 }
 
 function RatiosTab({ symbol }: { symbol: string }) {
-  const [data, setData] = useState<Ratios | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    setErr(null);
-    api.fundamentals.ratios(symbol).then(setData).catch((e) => setErr(e.message));
-  }, [symbol]);
+  const { data, error } = useRatios(symbol);
+  const err = error ? (error as Error).message : null;
 
   function pillColor(value: number | null, lowGood: number, highBad: number, invert = false) {
     if (value === null) return "text-terminal-dim";
@@ -165,14 +167,10 @@ function SectionHeader({ children }: { children: React.ReactNode }) {
 }
 
 function StatementsTab({ symbol }: { symbol: string }) {
-  const [data, setData] = useState<Statements | null>(null);
-  const [err, setErr] = useState<string | null>(null);
   const [active, setActive] = useState<"income_statement" | "balance_sheet" | "cash_flow">("income_statement");
 
-  useEffect(() => {
-    setErr(null);
-    api.fundamentals.statements(symbol).then(setData).catch((e) => setErr(e.message));
-  }, [symbol]);
+  const { data, error } = useStatements(symbol);
+  const err = error ? (error as Error).message : null;
 
   const table = data ? data[active] : {};
   const periods = Object.keys(table).sort().reverse();
@@ -234,12 +232,8 @@ function StatementsTab({ symbol }: { symbol: string }) {
 }
 
 function QualityTab({ symbol }: { symbol: string }) {
-  const [data, setData] = useState<Quality | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    setErr(null);
-    api.fundamentals.quality(symbol).then(setData).catch((e) => setErr(e.message));
-  }, [symbol]);
+  const { data, error } = useQuality(symbol);
+  const err = error ? (error as Error).message : null;
 
   if (err) return <div className="p-3 text-xs text-terminal-red">{err}</div>;
   if (!data) return <div className="p-3 text-xs text-terminal-dim">loading…</div>;
@@ -325,16 +319,11 @@ function ValuationTab({ symbol }: { symbol: string }) {
   const [growth, setGrowth] = useState(0.08);
   const [discount, setDiscount] = useState(0.10);
   const [terminal, setTerminal] = useState(0.03);
-  const [data, setData] = useState<Valuation | null>(null);
-  const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    setErr(null);
-    api.fundamentals
-      .valuation(symbol, growth, discount, terminal)
-      .then(setData)
-      .catch((e) => setErr(e.message));
-  }, [symbol, growth, discount, terminal]);
+  // Assumptions are part of the key, so dragging a slider back to a previous
+  // value is served from cache instead of refetching.
+  const { data, error } = useValuation(symbol, growth, discount, terminal);
+  const err = error ? (error as Error).message : null;
 
   const upsideDcf =
     data && data.dcf && data.current_price ? (data.dcf - data.current_price) / data.current_price : null;
@@ -425,19 +414,8 @@ function Slider({
 
 // ---- Peers tab ----
 function PeersTab({ symbol }: { symbol: string }) {
-  const [data, setData] = useState<PeersResponse | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    setErr(null);
-    apiExt
-      .peers(symbol, 10)
-      .then(setData)
-      .catch((e) => setErr((e as Error).message))
-      .finally(() => setLoading(false));
-  }, [symbol]);
+  const { data, error, isLoading: loading } = usePeers(symbol, 10);
+  const err = error ? (error as Error).message : null;
 
   if (loading) return <div className="p-3 text-xs text-terminal-dim">loading peers…</div>;
   if (err) return <div className="p-3 text-xs text-terminal-red">{err}</div>;
@@ -544,19 +522,8 @@ function PeersTab({ symbol }: { symbol: string }) {
 
 // ---- Historical P/E tab ----
 function HistoricalPETab({ symbol }: { symbol: string }) {
-  const [data, setData] = useState<HistoricalPEResponse | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setLoading(true);
-    setErr(null);
-    apiExt
-      .historicalPE(symbol, 8)
-      .then(setData)
-      .catch((e) => setErr((e as Error).message))
-      .finally(() => setLoading(false));
-  }, [symbol]);
+  const { data, error, isLoading: loading } = useHistoricalPE(symbol, 8);
+  const err = error ? (error as Error).message : null;
 
   if (loading) return <div className="p-3 text-xs text-terminal-dim">loading historical P/E…</div>;
   if (err) return <div className="p-3 text-xs text-terminal-red">{err}</div>;
@@ -624,42 +591,43 @@ function HistoricalPETab({ symbol }: { symbol: string }) {
 
 // ---- Notes / research journal tab ----
 function NotesTab({ symbol }: { symbol: string }) {
-  const [notes, setNotes] = useState<NoteRow[]>([]);
   const [body, setBody] = useState("");
   const [tags, setTags] = useState("");
-  const [err, setErr] = useState<string | null>(null);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
 
-  async function load() {
-    setErr(null);
-    try {
-      const r = await apiExt.notes.list(symbol);
-      setNotes(r.notes);
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }
+  const { data, error: listError } = useNotes(symbol);
+  const notes = data?.notes ?? [];
+
+  const addNote = useAddNote();
+  const updateNote = useUpdateNote();
+  const removeNote = useDeleteNote();
+
+  const err = saveErr ?? (listError ? (listError as Error).message : null);
+
+  // Clear the draft when switching tickers so a half-written note for one
+  // company cannot be saved against another.
   useEffect(() => {
-    load();
     setEditingId(null);
     setBody("");
     setTags("");
+    setSaveErr(null);
   }, [symbol]);
 
   async function save() {
     if (!body.trim()) return;
+    setSaveErr(null);
     try {
       if (editingId !== null) {
-        await apiExt.notes.update(editingId, body, tags);
+        await updateNote.mutateAsync({ id: editingId, body, tags });
       } else {
-        await apiExt.notes.add(symbol, body, tags);
+        await addNote.mutateAsync({ symbol, body, tags });
       }
       setBody("");
       setTags("");
       setEditingId(null);
-      load();
     } catch (e) {
-      setErr((e as Error).message);
+      setSaveErr((e as Error).message);
     }
   }
 
@@ -669,10 +637,9 @@ function NotesTab({ symbol }: { symbol: string }) {
     setTags(n.tags);
   }
 
-  async function deleteNote(id: number) {
+  function deleteNote(id: number) {
     if (!confirm("Delete this note?")) return;
-    await apiExt.notes.remove(id);
-    load();
+    removeNote.mutate(id);
   }
 
   return (
@@ -742,9 +709,6 @@ function NotesTab({ symbol }: { symbol: string }) {
 
 // ---- Supply chain dependency map ----
 function SupplyTab({ symbol, onSelect }: { symbol: string; onSelect?: (s: string) => void }) {
-  const [data, setData] = useState<SupplyChainResponse | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [direction, setDirection] = useState<"buy" | "sell">("buy");
   const [counterparty, setCounterparty] = useState("");
@@ -752,22 +716,14 @@ function SupplyTab({ symbol, onSelect }: { symbol: string; onSelect?: (s: string
   const [sourceUrl, setSourceUrl] = useState("");
   const [saveErr, setSaveErr] = useState<string | null>(null);
 
-  async function load() {
-    setLoading(true);
-    setErr(null);
-    try {
-      const r = await apiExt.supplyChain.get(symbol);
-      setData(r);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const { data, error, isLoading: loading } = useSupplyChain(symbol);
+  const addLink = useAddSupplyLink();
+  const removeLink = useRemoveSupplyLink();
 
+  const err = error ? (error as Error).message : null;
+
+  // Reset add-form state on symbol change.
   useEffect(() => {
-    load();
-    // Reset add-form state on symbol change.
     setShowAdd(false);
     setCounterparty("");
     setProduct("");
@@ -786,12 +742,11 @@ function SupplyTab({ symbol, onSelect }: { symbol: string; onSelect?: (s: string
     const customer = direction === "buy" ? symbol : counterparty;
     const supplier = direction === "buy" ? counterparty : symbol;
     try {
-      await apiExt.supplyChain.add(customer, supplier, product, sourceUrl);
+      await addLink.mutateAsync({ customer, supplier, product, source_url: sourceUrl });
       setCounterparty("");
       setProduct("");
       setSourceUrl("");
       setShowAdd(false);
-      load();
     } catch (e) {
       setSaveErr((e as Error).message);
     }
@@ -800,10 +755,9 @@ function SupplyTab({ symbol, onSelect }: { symbol: string; onSelect?: (s: string
   async function remove(id: number) {
     if (!confirm("Remove this supply-chain link?")) return;
     try {
-      await apiExt.supplyChain.remove(id);
-      load();
+      await removeLink.mutateAsync(id);
     } catch (e) {
-      setErr((e as Error).message);
+      setSaveErr((e as Error).message);
     }
   }
 

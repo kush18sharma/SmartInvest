@@ -5,7 +5,36 @@
 
 const BASE = "/api";
 
-async function http<T>(path: string, opts: RequestInit = {}): Promise<T> {
+/**
+ * Error carrying the backend's structured `detail` alongside the message.
+ *
+ * Some endpoints (notably /quote/{symbol}) return an object detail with a
+ * machine-readable `kind` and a list of suggested alternative tickers. Callers
+ * that only want a message can keep reading `.message`.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly kind: string;
+  readonly suggestions: string[];
+
+  constructor(message: string, status: number, detail?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+
+    const d = detail as { kind?: string; suggestions?: unknown } | null;
+    const isObjectDetail = !!d && typeof d === "object";
+    this.kind =
+      (isObjectDetail && typeof d.kind === "string" && d.kind) ||
+      (status === 503 ? "upstream_unavailable" : "other");
+    this.suggestions =
+      isObjectDetail && Array.isArray(d.suggestions)
+        ? d.suggestions.filter((s): s is string => typeof s === "string")
+        : [];
+  }
+}
+
+export async function http<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...opts,
     headers: {
@@ -15,15 +44,21 @@ async function http<T>(path: string, opts: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
+    let detail: unknown = null;
     try {
       const body = await res.json();
-      if (body && (body.detail || body.message)) {
-        msg = body.detail || body.message;
+      detail = body?.detail ?? null;
+      if (typeof detail === "string") {
+        msg = detail;
+      } else if (detail && typeof detail === "object") {
+        msg = (detail as { message?: string }).message || msg;
+      } else if (body?.message) {
+        msg = body.message;
       }
     } catch {
-      /* ignore parse errors */
+      /* ignore parse errors — fall back to the status line */
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status, detail);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

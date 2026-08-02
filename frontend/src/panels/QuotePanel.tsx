@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { type Quote } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { useQuote } from "../lib/queries";
 import { fmtNum, fmtCompact, fmtPct, colorClass } from "../lib/format";
 
 interface Props {
@@ -7,92 +7,38 @@ interface Props {
   onSelect?: (sym: string) => void;
 }
 
-interface QuoteError {
-  message: string;
-  suggestions: string[];
-  kind: "not_found" | "upstream_unavailable" | "other";
-}
-
-async function fetchQuote(symbol: string): Promise<Quote> {
-  const res = await fetch(`/api/quote/${encodeURIComponent(symbol)}`);
-  if (!res.ok) {
-    let detail: any = null;
-    try {
-      const body = await res.json();
-      detail = body?.detail;
-    } catch {
-      /* ignore */
-    }
-    if (detail && typeof detail === "object") {
-      const err = new Error(detail.message || `${res.status}`) as Error & QuoteError;
-      err.suggestions = Array.isArray(detail.suggestions) ? detail.suggestions : [];
-      err.kind = detail.kind || (res.status === 503 ? "upstream_unavailable" : "other");
-      throw err;
-    }
-    throw new Error(typeof detail === "string" ? detail : `${res.status} ${res.statusText}`);
-  }
-  return res.json();
-}
-
 export function QuotePanel({ symbol, onSelect }: Props) {
-  const [q, setQ] = useState<Quote | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [errKind, setErrKind] = useState<QuoteError["kind"] | null>(null);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  const { data: q, error, isFetching, refetch } = useQuote(symbol, {
+    refetchInterval: 60_000,
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setErr(null);
-    setErrKind(null);
-    setSuggestions([]);
-    setQ(null);
-
-    const load = (silent = false) =>
-      fetchQuote(symbol)
-        .then((r) => {
-          if (cancelled) return;
-          setQ(r);
-          setErr(null);
-          setErrKind(null);
-          setSuggestions([]);
-        })
-        .catch((e) => {
-          if (cancelled) return;
-          if (silent && q) return;
-          setErr(e.message);
-          setErrKind((e as Error & QuoteError).kind || "other");
-          setSuggestions((e as Error & QuoteError).suggestions || []);
-        });
-
-    load().finally(() => !cancelled && setLoading(false));
-    const t = setInterval(() => load(true), 60_000);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-  }, [symbol]);
+  // A refetch failure keeps the last good quote on screen rather than blanking
+  // the panel, so a transient Yahoo outage does not wipe the display.
+  const showError = error && !q;
+  const apiError = error instanceof ApiError ? error : null;
+  const errKind = apiError?.kind ?? (error ? "other" : null);
+  const suggestions = apiError?.suggestions ?? [];
 
   return (
-    <div className="panel flex flex-col">
+    <div className="panel h-full flex flex-col min-h-0">
       <div className="panel-header">
         <span>Quote</span>
-        {loading && <span className="text-terminal-amber">…</span>}
+        {isFetching && <span className="text-terminal-amber">…</span>}
       </div>
-      <div className="p-2 text-xs">
-        {err && (
+      <div className="p-2 text-xs flex-1 overflow-y-auto">
+        {showError && (
           <div className="mb-2">
             <div className={errKind === "upstream_unavailable" ? "text-terminal-amber" : "text-terminal-red"}>
-              {err}
+              {(error as Error).message}
             </div>
             {errKind === "upstream_unavailable" && (
               <div className="mt-2 flex items-center gap-2 text-[11px]">
                 <span className="text-terminal-dim">Yahoo Finance is rate-limiting or temporarily down.</span>
                 <button
-                  onClick={() => onSelect?.(symbol)}
+                  onClick={() => refetch()}
                   className="btn-amber text-[11px]"
                   title="Retry"
+                  disabled={isFetching}
                 >
                   Retry
                 </button>

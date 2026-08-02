@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type SearchResult } from "../lib/api";
+import { useSearch } from "../lib/queries";
 import { useDebounce } from "../hooks/useDebounce";
 
 interface Props {
@@ -8,11 +8,14 @@ interface Props {
 
 export function CommandBar({ onSubmit }: Props) {
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounced = useDebounce(q, 250);
+
+  // Repeating a search the user already ran is served from cache, so
+  // backspacing through a query does not refire requests.
+  const results = useSearch(debounced.trim(), 8).data?.results ?? [];
 
   // Global '/' hotkey to focus
   useEffect(() => {
@@ -28,30 +31,14 @@ export function CommandBar({ onSubmit }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Reset the highlighted row whenever the result set changes underneath it.
   useEffect(() => {
-    let cancel = false;
-    if (!debounced.trim()) {
-      setResults([]);
-      return;
-    }
-    api
-      .search(debounced.trim(), 8)
-      .then((r) => {
-        if (!cancel) {
-          setResults(r.results);
-          setActive(0);
-        }
-      })
-      .catch(() => !cancel && setResults([]));
-    return () => {
-      cancel = true;
-    };
+    setActive(0);
   }, [debounced]);
 
   function commit(sym: string) {
     onSubmit(sym.toUpperCase());
     setQ("");
-    setResults([]);
     setOpen(false);
     inputRef.current?.blur();
   }
