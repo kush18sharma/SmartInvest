@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS transactions (
     currency TEXT DEFAULT 'USD',
     trade_date DATE NOT NULL,
     notes TEXT DEFAULT '',
+    -- 'REAL' for the user's own trades, 'PAPER' for a fill mirrored out of
+    -- the paper broker. Databases created before paper trading get the column
+    -- added by db.paper_schema.ensure_transaction_source().
+    source TEXT NOT NULL DEFAULT 'REAL',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

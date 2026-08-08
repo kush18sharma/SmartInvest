@@ -29,6 +29,11 @@ class Settings(BaseSettings):
 
     quote_cache_ttl: int = 900
 
+    # Opening balance of the paper broker, per currency. Cash is never
+    # FX-converted anywhere in the app, so each currency funds separately.
+    paper_starting_cash_inr: float = 1_000_000
+    paper_starting_cash_usd: float = 100_000
+
     sqlite_path: str = "data/terminal.db"
     duckdb_path: str = "data/analytics.duckdb"
     # Upstream response cache. Deliberately a separate file from sqlite_path:

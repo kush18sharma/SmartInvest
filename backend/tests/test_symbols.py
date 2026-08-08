@@ -45,6 +45,12 @@ class TestNormalize:
     def test_allows_brk_b(self):
         assert normalize("BRK-B") == "BRK-B"
 
+    def test_forex_pair(self):
+        assert normalize("eurusd=x") == "EURUSD=X"
+
+    def test_future(self):
+        assert normalize("gc=f") == "GC=F"
+
 
 class TestClassify:
     def test_nse(self):
@@ -62,6 +68,12 @@ class TestClassify:
     def test_us_default(self):
         assert classify("AAPL") == "US"
 
+    def test_forex(self):
+        assert classify("EURUSD=X") == "FX"
+
+    def test_future(self):
+        assert classify("GC=F") == "FUTURE"
+
 
 class TestCurrency:
     def test_indian_inr(self):
@@ -77,6 +89,23 @@ class TestCurrency:
 
     def test_index_usd(self):
         assert display_currency("^GSPC") == "USD"
+
+    def test_foreign_indices(self):
+        assert display_currency("^N225") == "JPY"
+        assert display_currency("^FTSE") == "GBP"
+        assert display_currency("000001.SS") == "CNY"
+
+    def test_forex_quotes_in_the_quote_currency(self):
+        assert display_currency("EURUSD=X") == "USD"
+        assert display_currency("USDINR=X") == "INR"
+
+    def test_futures_settle_in_usd(self):
+        assert display_currency("GC=F") == "USD"
+
+    def test_foreign_listings_by_suffix(self):
+        assert display_currency("7203.T") == "JPY"
+        assert display_currency("0700.HK") == "HKD"
+        assert display_currency("SHEL.L") == "GBP"
 
 
 class TestIsIndian:

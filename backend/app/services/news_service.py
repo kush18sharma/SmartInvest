@@ -29,6 +29,20 @@ MARKET_FEEDS_US = [
     "https://feeds.finance.yahoo.com/rss/2.0/headline?s=^GSPC&region=US&lang=en-US",
     "https://feeds.finance.yahoo.com/rss/2.0/headline?s=^IXIC&region=US&lang=en-US",
 ]
+# Cross-market headlines for the Home rundown: one wire per region so a single
+# outlet's editorial slant does not fill the whole list.
+MARKET_FEEDS_WORLD = [
+    "https://finance.yahoo.com/news/rssindex",
+    "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839135",
+    "https://www.ft.com/world?format=rss",
+    "https://www.investing.com/rss/news.rss",
+]
+
+MARKET_FEEDS = {
+    "US": MARKET_FEEDS_US,
+    "INDIA": MARKET_FEEDS_INDIA,
+    "WORLD": MARKET_FEEDS_WORLD,
+}
 
 
 def _entries(url: str, limit: int) -> list[dict[str, Any]]:
@@ -63,17 +77,28 @@ def get_ticker_news(symbol: str, limit: int = 15) -> list[dict[str, Any]]:
 
 def get_market_news(region: str = "US", limit: int = 25) -> list[dict[str, Any]]:
     region = region.upper()
-    feeds = MARKET_FEEDS_INDIA if region == "INDIA" else MARKET_FEEDS_US
+    feeds = MARKET_FEEDS.get(region, MARKET_FEEDS_US)
     cache = get_cache()
     key = f"news:market:{region}:{limit}"
 
     def fetch() -> list[dict[str, Any]]:
         all_entries: list[dict[str, Any]] = []
-        per = max(1, limit // len(feeds))
-        for f in feeds:
-            all_entries.extend(_entries(f, per))
-        # Sort newest-first if possible (string sort on RFC-822 isn't reliable;
-        # rely on feed order which is typically newest-first per source).
+        seen: set[str] = set()
+        # Interleave the feeds rather than concatenating them: wires syndicate
+        # each other, and taking each source's top story in turn keeps one
+        # outlet from owning the whole visible list.
+        per = max(1, -(-limit // len(feeds)))
+        batches = [_entries(f, per) for f in feeds]
+        for i in range(per):
+            for batch in batches:
+                if i >= len(batch):
+                    continue
+                item = batch[i]
+                fingerprint = (item.get("link") or item.get("title") or "").strip()
+                if fingerprint and fingerprint in seen:
+                    continue
+                seen.add(fingerprint)
+                all_entries.append(item)
         return all_entries[:limit]
 
     return cache.get_or_set(key, fetch, ttl=900)

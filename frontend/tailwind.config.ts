@@ -23,6 +23,17 @@ export default {
       fontFamily: {
         mono: ["'JetBrains Mono'", "'Menlo'", "'Monaco'", "monospace"],
       },
+      keyframes: {
+        // Travels exactly one copy of a two-copy row, so the loop is seamless.
+        // Duration is set per-instance: it scales with how much is on the tape.
+        marquee: {
+          from: { transform: "translateX(0)" },
+          to: { transform: "translateX(-50%)" },
+        },
+      },
+      animation: {
+        marquee: "marquee linear infinite",
+      },
     },
   },
   plugins: [],

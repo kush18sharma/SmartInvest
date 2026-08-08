@@ -2,10 +2,10 @@
  * TanStack Query hooks over the api clients.
  *
  * Every panel read goes through here. Panels used to each run their own
- * useEffect + fetch, so two panels showing the same ticker made two requests
- * and nothing was shared; with docking, several panels are mounted at once and
- * that multiplies. Routing through a single query cache dedupes identical keys
- * and lets a panel remount without refetching.
+ * useEffect + fetch, so the four panels of the Research screen showing the same
+ * ticker made four requests and nothing was shared. Routing through a single
+ * query cache dedupes identical keys and lets a screen you tab back to render
+ * from cache instead of refetching.
  *
  * staleTime mirrors the backend TTL for each data class. There is no point
  * refetching ratios every minute when the server will serve the same cached
@@ -13,8 +13,14 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type Filter } from "./api";
-import { apiExt } from "./api-ext";
+import { api, type Filter, type NewsRegion } from "./api";
+import {
+  apiExt,
+  type PaperChargesInput,
+  type PaperOrderInput,
+  type PaperOrderStatus,
+  type PaperProduct,
+} from "./api-ext";
 
 // ---- staleTime tiers, in ms ----
 export const STALE = {
@@ -25,6 +31,10 @@ export const STALE = {
   /** Statements and ratios are quarterly data behind a 24h server cache. */
   fundamentals: 24 * 60 * 60 * 1000,
   news: 15 * 60 * 1000,
+  /** Boards are one batched upstream call behind a 60s server cache. */
+  board: 60_000,
+  /** The screener is slower and noisier than a quote; it does not need to be fresh. */
+  movers: 5 * 60 * 1000,
   /** Locally-owned rows: cheap to read, and mutations invalidate them anyway. */
   local: 30_000,
 } as const;
@@ -74,6 +84,21 @@ export const keys = {
 
   supplyChain: (sym: string) => ["supplyChain", sym] as const,
   supplyGraph: (sym: string, depth: number) => ["supplyGraph", sym, depth] as const,
+
+  paperAccount: () => ["paper", "account"] as const,
+  paperPositions: () => ["paper", "positions"] as const,
+  paperOrders: (status?: string) => ["paper", "orders", status ?? "__all__"] as const,
+  paperTrades: (limit: number) => ["paper", "trades", limit] as const,
+  paperStats: () => ["paper", "stats"] as const,
+  paperCharges: (i: PaperChargesInput) =>
+    ["paper", "charges", i.symbol, i.side, i.product, i.price, i.quantity] as const,
+  /** Everything the broker owns — invalidated after any order action. */
+  paperRoot: () => ["paper"] as const,
+
+  board: (blocks: string[]) => ["markets", "board", blocks.join(",")] as const,
+  blocks: (blocks: string[]) => ["markets", "blocks", blocks.join(",")] as const,
+  movers: (index: string, limit: number) => ["markets", "movers", index, limit] as const,
+  moverCoverage: () => ["markets", "movers", "coverage"] as const,
 };
 
 /**
@@ -151,21 +176,29 @@ export function useWatchlist(opts: Opts = {}) {
   });
 }
 
-export function useAddToWatchlist() {
+/**
+ * Home shows this same list as a quote board, so both keys go on a write. See
+ * `useBlockMutation` for the other direction.
+ */
+function useWatchlistMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ symbol, note = "" }: { symbol: string; note?: string }) =>
-      api.watchlist.add(symbol, note),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.watchlist() }),
+    mutationFn: fn,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.watchlist() });
+      qc.invalidateQueries({ queryKey: ["markets"] });
+    },
   });
 }
 
+export function useAddToWatchlist() {
+  return useWatchlistMutation(({ symbol, note = "" }: { symbol: string; note?: string }) =>
+    api.watchlist.add(symbol, note)
+  );
+}
+
 export function useRemoveFromWatchlist() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => api.watchlist.remove(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.watchlist() }),
-  });
+  return useWatchlistMutation((id: number) => api.watchlist.remove(id));
 }
 
 // ---- fundamentals -----------------------------------------------------------
@@ -238,7 +271,7 @@ export function useHistoricalPE(symbol: string, years = 8, opts: Opts = {}) {
 
 // ---- news -------------------------------------------------------------------
 
-export function useMarketNews(region = "US", limit = 20, opts: Opts = {}) {
+export function useMarketNews(region: NewsRegion = "US", limit = 20, opts: Opts = {}) {
   return useQuery({
     queryKey: keys.marketNews(region, limit),
     queryFn: () => api.news.market(region, limit),
@@ -558,4 +591,206 @@ export function useAddSupplyLink() {
 
 export function useRemoveSupplyLink() {
   return useSupplyChainMutation((id: number) => apiExt.supplyChain.remove(id));
+}
+
+// ---- markets ----------------------------------------------------------------
+
+/**
+ * A whole screen's worth of quotes in one request. Home and Markets ask for
+ * different block sets, so the key carries the set — two screens open at once
+ * stay two cache entries rather than fighting over one.
+ */
+export function useMarketBoard(blocks: string[] = [], opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.board(blocks),
+    queryFn: () => apiExt.markets.board(blocks),
+    staleTime: STALE.board,
+    ...opts,
+  });
+}
+
+/**
+ * The blocks the ticker strip and Home's board widgets both live off.
+ *
+ * They ask for the set, not for the block they happen to show, because the key
+ * is the set: asking separately would poll the same symbols twice. Both boards
+ * can be off the canvas and the strip still pays for the request, so a widget
+ * that comes back finds it already cached.
+ */
+export const SHARED_BLOCKS = ["indices", "watchlist"];
+
+export function useSharedBoard(opts: Opts = {}) {
+  return useMarketBoard(SHARED_BLOCKS, opts);
+}
+
+export function useMarketBlocks(blocks: string[] = [], opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.blocks(blocks),
+    queryFn: () => apiExt.markets.blocks(blocks),
+    staleTime: STALE.local,
+    ...opts,
+  });
+}
+
+export function useMovers(index: string, limit = 10, opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.movers(index, limit),
+    queryFn: () => apiExt.markets.movers(index, limit),
+    staleTime: STALE.movers,
+    enabled: !!index,
+    ...opts,
+  });
+}
+
+/** Which indices the movers screener can serve. Fixed server-side. */
+export function useMoverCoverage(opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.moverCoverage(),
+    queryFn: () => apiExt.markets.moverCoverage(),
+    staleTime: Infinity,
+    ...opts,
+  });
+}
+
+/**
+ * Editing a block changes which symbols every board contains, and boards are
+ * keyed by block set, so a write invalidates the whole markets subtree rather
+ * than trying to work out which keys happen to include this block.
+ *
+ * Two blocks are read through keys of their own as well, so those go too: the
+ * watchlist is the list the Research panel shows — otherwise a symbol added on
+ * Home would be missing from Research until its next poll — and the earnings
+ * block is what the results calendar covers.
+ */
+function useBlockMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["markets"] });
+      qc.invalidateQueries({ queryKey: keys.watchlist() });
+      qc.invalidateQueries({ queryKey: ["earnings"] });
+    },
+  });
+}
+
+export function useAddBlockSymbol() {
+  return useBlockMutation((a: { block: string; symbol: string; label?: string }) =>
+    apiExt.markets.addSymbol(a.block, a.symbol, a.label ?? "")
+  );
+}
+
+/** One or more symbols in a single request — the board's add box takes a list. */
+export function useAddBlockSymbols() {
+  return useBlockMutation((a: { block: string; symbols: string }) =>
+    apiExt.markets.addSymbols(a.block, a.symbols)
+  );
+}
+
+export function useRemoveBlockSymbol() {
+  return useBlockMutation((a: { block: string; itemId: number }) =>
+    apiExt.markets.removeSymbol(a.block, a.itemId)
+  );
+}
+
+// ---- paper trading ----------------------------------------------------------
+
+export function usePaperAccount(opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.paperAccount(),
+    queryFn: () => apiExt.paper.account(),
+    staleTime: STALE.quote,
+    ...opts,
+  });
+}
+
+export function usePaperPositions(opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.paperPositions(),
+    queryFn: () => apiExt.paper.positions(),
+    // Every row is marked to a live quote, so this is a price read.
+    staleTime: STALE.quote,
+    ...opts,
+  });
+}
+
+export function usePaperOrders(status?: PaperOrderStatus, opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.paperOrders(status),
+    queryFn: () => apiExt.paper.orders(status),
+    staleTime: STALE.local,
+    ...opts,
+  });
+}
+
+export function usePaperTrades(limit = 200, opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.paperTrades(limit),
+    queryFn: () => apiExt.paper.trades(limit),
+    staleTime: STALE.local,
+    ...opts,
+  });
+}
+
+export function usePaperStats(opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.paperStats(),
+    queryFn: () => apiExt.paper.stats(),
+    staleTime: STALE.local,
+    ...opts,
+  });
+}
+
+/**
+ * Charges for an order that has not been placed. A pure server-side function
+ * of its inputs, so it caches forever and the order form can call it on every
+ * keystroke without generating traffic.
+ */
+export function usePaperCharges(input: PaperChargesInput, opts: Opts = {}) {
+  return useQuery({
+    queryKey: keys.paperCharges(input),
+    queryFn: () => apiExt.paper.charges(input),
+    staleTime: Infinity,
+    enabled: !!input.symbol && input.price > 0 && input.quantity > 0,
+    ...opts,
+  });
+}
+
+/**
+ * Anything that can move an order also moves cash and positions, and a fill
+ * writes a mirrored transaction — so both trees are invalidated. Listing the
+ * two roots is cheaper than reasoning about which of the seven paper keys a
+ * given action touched.
+ */
+function usePaperMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.paperRoot() });
+      qc.invalidateQueries({ queryKey: keys.portfolioRoot() });
+    },
+  });
+}
+
+export function usePlaceOrder() {
+  return usePaperMutation((order: PaperOrderInput) => apiExt.paper.place(order));
+}
+
+export function useCancelOrder() {
+  return usePaperMutation((id: number) => apiExt.paper.cancel(id));
+}
+
+export function useSquareOff() {
+  return usePaperMutation((product?: PaperProduct) =>
+    apiExt.paper.squareOff(product)
+  );
+}
+
+export function useEvaluateOrders() {
+  return usePaperMutation(() => apiExt.paper.evaluate());
+}
+
+export function useResetPaperAccount() {
+  return usePaperMutation(() => apiExt.paper.reset());
 }

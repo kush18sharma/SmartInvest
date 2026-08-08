@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDebounce } from "../hooks/useDebounce";
-import {
-  placementLabel,
-  screenSuggestions,
-  symbolSearchTerm,
-  type Suggestion,
-} from "../lib/commands";
+import { screenSuggestions, symbolSearchTerm, type Suggestion } from "../lib/commands";
 import { useSearch } from "../lib/queries";
 import { getScreen } from "../lib/screens";
 import { useTerminal } from "../lib/terminal-context";
 
 export function CommandBar() {
-  const { navigate, setSymbol, activeScreen } = useTerminal();
+  const { navigate, setSymbol, screen: activeScreen } = useTerminal();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -64,12 +59,12 @@ export function CommandBar() {
   }
 
   function pickSymbol(symbol: string) {
-    // Retargeting the screen the user is already looking at beats throwing a
-    // new panel at them; only fall back to opening Chart when the focused
-    // screen would not react to the symbol at all.
-    const screen = activeScreen ? getScreen(activeScreen) : undefined;
-    if (screen?.symbolScoped) setSymbol(symbol.toUpperCase());
-    else navigate("chart", symbol);
+    // Retargeting the screen the user is already on beats moving them
+    // somewhere else; only fall back to Research when the current screen
+    // would not react to the symbol at all.
+    const screen = getScreen(activeScreen);
+    if (screen?.symbolScoped) setSymbol(symbol);
+    else navigate("research", symbol);
     dismiss();
   }
 
@@ -78,7 +73,7 @@ export function CommandBar() {
       pickSymbol(suggestion.symbol);
       return;
     }
-    navigate(suggestion.screen.id, suggestion.symbol, suggestion.placement);
+    navigate(suggestion.screen.id, suggestion.symbol);
     dismiss();
   }
 
@@ -113,7 +108,7 @@ export function CommandBar() {
           }
           if (e.key === "Escape") inputRef.current?.blur();
         }}
-        placeholder="Ticker or command (AAPL · fa · news add) — press /"
+        placeholder="Ticker or section (AAPL · fa · markets) — press /"
         className="input w-full"
         spellCheck={false}
         autoComplete="off"
@@ -127,9 +122,6 @@ export function CommandBar() {
                   <span className="text-terminal-amber font-bold">{s.screen.title}</span>
                   {s.symbol && <span className="text-terminal-dim"> · {s.symbol}</span>}
                   {s.via && <span className="text-terminal-dim"> ({s.via})</span>}
-                  {s.placement !== "tab" && (
-                    <span className="text-terminal-dim"> {placementLabel(s.placement)}</span>
-                  )}
                 </span>
                 <span className="text-terminal-dim shrink-0">
                   {s.screen.shortcut ? `Alt+${s.screen.shortcut}` : "screen"}

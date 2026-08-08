@@ -40,7 +40,17 @@ def add_transaction(
     fees: float = 0.0,
     currency: str | None = None,
     notes: str = "",
+    source: str = "REAL",
+    conn: Any = None,
 ) -> int:
+    """Record a trade in the ledger.
+
+    `source` marks who wrote the row: 'REAL' for the user's own trades,
+    'PAPER' for a fill mirrored out of the paper broker. `conn` lets a caller
+    that already holds a write transaction (the paper broker settling a fill)
+    insert on the same connection instead of opening a second one, which
+    SQLite would block on.
+    """
     sym = normalize(symbol)
     side_u = side.upper()
     if side_u not in ("BUY", "SELL"):
@@ -55,24 +65,32 @@ def add_transaction(
     cur = currency or display_currency(sym)
     # Truncate notes to a reasonable length to prevent unbounded storage
     notes = (notes or "")[:1000]
+    src = "PAPER" if source.upper() == "PAPER" else "REAL"
+    args = (sym, side_u, quantity, price, fees, cur, trade_date, notes, src)
 
-    with sql.connection() as conn:
-        c = conn.execute(
-            """
-            INSERT INTO transactions
-                (symbol, side, quantity, price, fees, currency, trade_date, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (sym, side_u, quantity, price, fees, cur, trade_date, notes),
-        )
-        return int(c.lastrowid or 0)
+    if conn is not None:
+        return _insert_transaction(conn, args)
+    with sql.connection() as own:
+        return _insert_transaction(own, args)
+
+
+def _insert_transaction(conn: Any, args: tuple) -> int:
+    c = conn.execute(
+        """
+        INSERT INTO transactions
+            (symbol, side, quantity, price, fees, currency, trade_date, notes, source)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        args,
+    )
+    return int(c.lastrowid or 0)
 
 
 def list_transactions() -> list[dict[str, Any]]:
     with sql.connection() as conn:
         rows = conn.execute(
             "SELECT id, symbol, side, quantity, price, fees, currency, "
-            "trade_date, notes, created_at FROM transactions "
+            "trade_date, notes, source, created_at FROM transactions "
             "ORDER BY trade_date DESC, id DESC"
         ).fetchall()
     return [dict(r) for r in rows]

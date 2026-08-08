@@ -192,6 +192,9 @@ export interface NewsItem {
   source: string;
 }
 
+/** Regions the backend has feeds for. Anything else falls back to US. */
+export type NewsRegion = "WORLD" | "US" | "INDIA";
+
 export interface Position {
   symbol: string;
   asset_class: string;
@@ -217,6 +220,8 @@ export interface Transaction {
   currency: string;
   trade_date: string;
   notes: string;
+  /** 'REAL' for a trade you entered, 'PAPER' for one mirrored from the paper broker. */
+  source: "REAL" | "PAPER";
   created_at: string;
 }
 
@@ -350,7 +355,7 @@ export const api = {
   },
 
   news: {
-    market: (region = "US", limit = 20) =>
+    market: (region: NewsRegion = "US", limit = 20) =>
       http<{ region: string; items: NewsItem[] }>(
         `/news?region=${region}&limit=${limit}`
       ),
@@ -362,7 +367,9 @@ export const api = {
 
   portfolio: {
     listTx: () => http<{ transactions: Transaction[] }>("/portfolio/transactions"),
-    addTx: (tx: Omit<Transaction, "id" | "created_at">) =>
+    // `source` is not sent: a transaction entered here is by definition a real
+    // one, and the server stamps it.
+    addTx: (tx: Omit<Transaction, "id" | "created_at" | "source">) =>
       http<{ id: number }>("/portfolio/transactions", {
         method: "POST",
         body: JSON.stringify(tx),

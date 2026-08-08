@@ -566,7 +566,7 @@ function HistoricalPETab({ symbol }: { symbol: string }) {
         </div>
       </div>
       {/* Grows with the panel instead of sitting at a fixed 240px. The minimum
-          keeps the axes legible when the panel is docked short. */}
+          keeps the axes legible when the panel is given a short box. */}
       <div className="flex-1 min-h-[160px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data.series}>
@@ -678,7 +678,7 @@ function NotesTab({ symbol }: { symbol: string }) {
         {err && <div className="text-terminal-red mt-2">{err}</div>}
       </div>
       {/* Scrolls within whatever height the panel has, rather than capping at
-          a fixed 380px that both overflows a short dock and wastes a tall one. */}
+          a fixed 380px that both overflows a short panel and wastes a tall one. */}
       <div className="col-span-5 min-h-0 overflow-y-auto">
         <div className="text-terminal-amber text-[10px] uppercase tracking-wider mb-1">
           Journal ({notes.length})

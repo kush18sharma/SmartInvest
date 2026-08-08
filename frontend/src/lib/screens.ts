@@ -3,34 +3,79 @@ import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 /**
  * The one place a screen is declared.
  *
- * The nav bar, the Alt-N keyboard handler, the command bar and the dock's
- * component table all read from this array, so adding a screen means adding
- * one entry rather than editing five call sites. Components are lazy so each
- * screen is its own chunk — Dependencies alone pulls in the whole SVG graph
- * renderer, and recharts is only paid for by the screens that plot.
+ * A screen owns the whole work area — the nav bar swaps between them the way a
+ * browser swaps tabs, and only one is mounted at a time. Panels that belong
+ * together (chart, fundamentals, quote, watchlist, symbol news) are composed
+ * into a single Research screen rather than being screens of their own.
+ *
+ * The nav bar, the Alt-N keyboard handler and the command bar all read from
+ * this array, so adding a screen means adding one entry rather than editing
+ * three call sites. Components are lazy so each screen is its own chunk —
+ * Dependencies alone pulls in the whole SVG graph renderer, and recharts is
+ * only paid for by the screens that plot.
  */
 export interface Screen {
   id: string;
   title: string;
-  /** Digit for the Alt-N binding. Absent means no keyboard shortcut. */
+  /**
+   * Key for the Alt binding, as printed on the keycap ("1", "H"). Absent means
+   * no keyboard shortcut. Matching happens on KeyboardEvent.code, so this is a
+   * physical key rather than the character Alt actually produces.
+   */
   shortcut?: string;
   /** Extra names the command bar will accept for this screen. */
   aliases: string[];
   component: LazyExoticComponent<ComponentType>;
-  /** Whether the screen gets a nav-bar button. */
-  inNav: boolean;
-  /** Renders the active symbol, so its dock tab is labelled with it. */
+  /**
+   * Whether the screen renders the active symbol. Picking a ticker in the
+   * command bar retargets a symbol-scoped screen in place; from anywhere else
+   * it opens Research on that ticker.
+   */
   symbolScoped: boolean;
 }
 
 export const SCREENS: Screen[] = [
   {
-    id: "chart",
-    title: "Chart",
+    id: "home",
+    title: "Home",
+    shortcut: "H",
+    aliases: ["dashboard", "rundown", "world", "start"],
+    component: lazy(() => import("../screens/Home")),
+    symbolScoped: false,
+  },
+  {
+    id: "markets",
+    title: "Markets",
+    shortcut: "M",
+    aliases: ["board", "boards", "global", "indices"],
+    component: lazy(() => import("../screens/Markets")),
+    symbolScoped: false,
+  },
+  {
+    id: "research",
+    title: "Research",
     shortcut: "1",
-    aliases: ["price", "candles", "graph"],
-    component: lazy(() => import("../screens/Chart")),
-    inNav: true,
+    // Carries the names of the panels it contains: "fa" and "chart" were
+    // destinations of their own for a while, and typing them should still land
+    // somewhere sensible rather than nowhere.
+    aliases: [
+      "res",
+      "overview",
+      "chart",
+      "price",
+      "candles",
+      "quote",
+      "q",
+      "fa",
+      "fundamentals",
+      "financials",
+      "ratios",
+      "statements",
+      "watchlist",
+      "wl",
+      "symbol-news",
+    ],
+    component: lazy(() => import("../screens/Research")),
     symbolScoped: true,
   },
   {
@@ -39,7 +84,6 @@ export const SCREENS: Screen[] = [
     shortcut: "2",
     aliases: ["pf", "positions", "holdings"],
     component: lazy(() => import("../screens/Portfolio")),
-    inNav: true,
     symbolScoped: false,
   },
   {
@@ -48,16 +92,14 @@ export const SCREENS: Screen[] = [
     shortcut: "3",
     aliases: ["scr", "screen", "filter"],
     component: lazy(() => import("../screens/Screener")),
-    inNav: true,
     symbolScoped: false,
   },
   {
     id: "news",
     title: "News",
     shortcut: "4",
-    aliases: ["headlines", "market-news"],
+    aliases: ["headlines", "market-news", "feed"],
     component: lazy(() => import("../screens/News")),
-    inNav: true,
     symbolScoped: false,
   },
   {
@@ -66,7 +108,6 @@ export const SCREENS: Screen[] = [
     shortcut: "5",
     aliases: ["alert", "notify", "notifications"],
     component: lazy(() => import("../screens/Alerts")),
-    inNav: true,
     symbolScoped: false,
   },
   {
@@ -75,59 +116,27 @@ export const SCREENS: Screen[] = [
     shortcut: "6",
     aliases: ["cal", "calendar"],
     component: lazy(() => import("../screens/Earnings")),
-    inNav: true,
     symbolScoped: false,
   },
   {
     id: "dependencies",
     title: "Dependencies",
     shortcut: "7",
-    aliases: ["deps", "supply", "chain"],
+    aliases: ["deps", "supply", "chain", "graph"],
     component: lazy(() => import("../screens/Dependencies")),
-    inNav: true,
     symbolScoped: true,
   },
   {
-    id: "fundamentals",
-    title: "Fundamentals",
+    id: "paper",
+    title: "Paper Trading",
     shortcut: "8",
-    aliases: ["fa", "ratios", "financials", "statements"],
-    component: lazy(() => import("../screens/Fundamentals")),
-    inNav: true,
-    symbolScoped: true,
-  },
-  {
-    id: "watchlist",
-    title: "Watchlist",
-    shortcut: "9",
-    aliases: ["wl", "list"],
-    component: lazy(() => import("../screens/Watchlist")),
-    inNav: true,
-    symbolScoped: false,
-  },
-  {
-    id: "quote",
-    title: "Quote",
-    shortcut: "0",
-    aliases: ["q", "snapshot"],
-    component: lazy(() => import("../screens/Quote")),
-    inNav: true,
-    symbolScoped: true,
-  },
-  {
-    // Reachable from the command bar and restored by "reset layout"; kept out
-    // of the nav bar because the market-wide News button sits next to it and
-    // two buttons both called News would be a coin toss.
-    id: "ticker-news",
-    title: "Symbol News",
-    aliases: ["symbol-news", "tnews"],
-    component: lazy(() => import("../screens/TickerNews")),
-    inNav: false,
+    aliases: ["trade", "trading", "oms", "orders", "broker"],
+    component: lazy(() => import("../screens/PaperTrading")),
     symbolScoped: true,
   },
 ];
 
-export const NAV_SCREENS = SCREENS.filter((s) => s.inNav);
+export const DEFAULT_SCREEN = "home";
 
 const BY_ID = new Map(SCREENS.map((s) => [s.id, s]));
 
@@ -142,11 +151,21 @@ export function resolveScreen(input: string): Screen | undefined {
   return SCREENS.find((s) => s.id === q || s.aliases.includes(q));
 }
 
-export function screenForShortcut(key: string): Screen | undefined {
-  return SCREENS.find((s) => s.shortcut === key);
+/**
+ * The KeyboardEvent.code a shortcut binds to.
+ *
+ * `event.key` is the character produced, and on macOS Alt is a compose key —
+ * Alt+1 arrives as '¡' and Alt+H as '˙', so matching on the character means
+ * the bindings never fire there. `code` is the physical key and is stable
+ * across platforms and layouts.
+ */
+function shortcutCode(screen: Screen): string | undefined {
+  if (!screen.shortcut) return undefined;
+  return /^\d$/.test(screen.shortcut)
+    ? `Digit${screen.shortcut}`
+    : `Key${screen.shortcut.toUpperCase()}`;
 }
 
-/** Tab label for a dock panel: symbol-scoped screens carry the symbol. */
-export function screenTitle(screen: Screen, symbol: string): string {
-  return screen.symbolScoped ? `${screen.title} · ${symbol}` : screen.title;
+export function screenForShortcut(code: string): Screen | undefined {
+  return SCREENS.find((s) => shortcutCode(s) === code);
 }

@@ -213,10 +213,15 @@ stop:
 	if [ -n "$$ORPHANS" ]; then \
 		echo "Reclaiming port 8000 from untracked pid(s): $$ORPHANS"; \
 		kill $$ORPHANS 2>/dev/null || true; \
-		sleep 1; \
-		STILL=$$(lsof -ti :8000 2>/dev/null || true); \
-		[ -n "$$STILL" ] && kill -9 $$STILL 2>/dev/null || true; \
 	fi
+	@# Poll rather than sleep: `restart` runs `start` the instant this returns,
+	@# and a SIGTERM'd uvicorn holds the listening socket for a beat while it
+	@# shuts down, which is long enough for the new process to fail to bind.
+	@for i in 1 2 3 4 5 6 7 8 9 10; do \
+		lsof -ti :8000 >/dev/null 2>&1 || break; \
+		[ $$i = 5 ] && kill -9 $$(lsof -ti :8000 2>/dev/null) 2>/dev/null || true; \
+		sleep 1; \
+	done
 
 restart: stop start
 

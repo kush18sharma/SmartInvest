@@ -55,6 +55,30 @@ export function fmtRatio(
   return v.toFixed(digits);
 }
 
+/**
+ * Price precision by magnitude, so one table can hold an index at 64,362, a
+ * currency pair at 1.1527 and a token at 0.0004 without any of them losing
+ * their meaningful digits.
+ */
+export function fmtPrice(v: number | null | undefined): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  const abs = Math.abs(v);
+  if (abs >= 100) return fmtNum(v, 2);
+  if (abs >= 1) return fmtNum(v, 4);
+  return fmtNum(v, 6);
+}
+
+/** Explicit '+' on gains: in a column of changes, the sign is the signal. */
+export function fmtSigned(v: number | null | undefined, digits = 2): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  return `${v > 0 ? "+" : ""}${fmtNum(v, digits)}`;
+}
+
+export function fmtPctSigned(v: number | null | undefined, digits = 2): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  return `${v > 0 ? "+" : ""}${v.toFixed(digits)}%`;
+}
+
 export function colorClass(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "text-terminal-dim";
   if (v > 0) return "text-terminal-green";

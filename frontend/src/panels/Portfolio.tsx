@@ -358,6 +358,7 @@ function Transactions() {
             <th className="text-right py-1 px-2">Price</th>
             <th className="text-right py-1 px-2">Fees</th>
             <th className="text-left py-1 px-2">Ccy</th>
+            <th className="text-left py-1 px-2">Source</th>
             <th className="text-left py-1 px-2">Notes</th>
             <th></th>
           </tr>
@@ -372,19 +373,35 @@ function Transactions() {
               <td className="py-1 px-2 text-right num">{fmtNum(t.price)}</td>
               <td className="py-1 px-2 text-right num">{fmtNum(t.fees)}</td>
               <td className="py-1 px-2 text-terminal-dim">{t.currency}</td>
+              <td className="py-1 px-2">
+                {t.source === "PAPER" ? (
+                  <span className="text-terminal-amber">PAPER</span>
+                ) : (
+                  <span className="text-terminal-dim">—</span>
+                )}
+              </td>
               <td className="py-1 px-2 text-terminal-dim truncate max-w-xs">{t.notes}</td>
               <td className="py-1 px-2 text-right">
+                {/* Paper rows are owned by the broker: deleting one here would
+                    leave its fill pointing at nothing. Reset the paper account
+                    instead. */}
                 <button
                   onClick={() => {
                     if (confirm(`Delete transaction ${t.id}?`)) deleteTx.mutate(t.id);
                   }}
-                  className="text-terminal-red"
+                  disabled={t.source === "PAPER"}
+                  title={
+                    t.source === "PAPER"
+                      ? "Mirrored from the paper broker — reset the paper account to remove it"
+                      : "Delete"
+                  }
+                  className="text-terminal-red disabled:opacity-20"
                 >×</button>
               </td>
             </tr>
           ))}
           {txs.length === 0 && (
-            <tr><td colSpan={9} className="py-4 text-center text-terminal-dim">No transactions yet</td></tr>
+            <tr><td colSpan={10} className="py-4 text-center text-terminal-dim">No transactions yet</td></tr>
           )}
         </tbody>
       </table>
@@ -413,7 +430,7 @@ function AllocationTab() {
       )}
       {/* auto-fit rather than a fixed 3 columns: the breakpoint has to follow
           the panel's own width, and Tailwind's responsive prefixes key off the
-          viewport, which is the wrong axis once panels are docked. */}
+          viewport, which is the wrong axis for a panel given a fraction of it. */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
         <AllocChart title="By Sector" data={data.by_sector} />
         <AllocChart title="By Geography" data={data.by_geography} />

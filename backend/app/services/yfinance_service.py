@@ -48,6 +48,12 @@ def _get_session() -> Any:
     return _SESSION if _SESSION is not False else None
 
 
+def get_session() -> Any:
+    """The shared impersonating session, for callers that talk to yfinance
+    directly (batched downloads) rather than through this module."""
+    return _get_session()
+
+
 def _ticker(symbol: str) -> yf.Ticker:
     """Return a yf.Ticker bound to the impersonated session if available."""
     sess = _get_session()

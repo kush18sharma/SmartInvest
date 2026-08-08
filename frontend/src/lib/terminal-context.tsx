@@ -1,46 +1,65 @@
-import type { DockviewApi } from "dockview";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { apiExt } from "./api-ext";
-import { applyDefaultLayout, retitlePanels } from "./dock-layout";
-import { getScreen, screenTitle } from "./screens";
-
-/** Where a newly opened screen lands relative to the focused one. */
-export type OpenPlacement = "tab" | "right" | "left" | "above" | "below";
+import { DEFAULT_SCREEN, getScreen } from "./screens";
 
 /**
- * The active symbol and the dock, shared by every panel.
+ * The active screen and symbol, shared by everything below the header.
  *
- * Panels used to receive `symbol` and `onSelect` as props threaded down from
- * Terminal.tsx. That works only while every panel is a child of a single view;
- * docked panels have no common parent, so the state lives here instead.
- *
- * Navigation is expressed here rather than in the dock component so callers
- * keep saying "open Dependencies" and stay unaware of dockview.
+ * Only one screen is mounted at a time, so this is the whole of the terminal's
+ * navigation state: which section you are looking at, and which company it is
+ * looking at. Panels read it through `useTerminal()` rather than having props
+ * threaded down, which keeps the composite screens (Research) from having to
+ * re-declare the same two props at every level.
  */
 export interface TerminalState {
   symbol: string;
   setSymbol: (symbol: string) => void;
-  /** Id of the focused dock panel, or null before the dock is ready. */
-  activeScreen: string | null;
-  /** Focus the screen if it is already open, otherwise add it to the dock. */
-  navigate: (screen: string, symbol?: string, placement?: OpenPlacement) => void;
-  closeScreen: (screen: string) => void;
-  /** Discard the saved arrangement and rebuild the default one. */
-  resetLayout: () => void;
-  /** Set by the dock once dockview hands us its api. */
-  attachDock: (api: DockviewApi | null) => void;
+  /** Id of the screen filling the work area. */
+  screen: string;
+  /** Show a screen, optionally pointing it at a different symbol. */
+  navigate: (screen: string, symbol?: string) => void;
 }
 
 const TerminalContext = createContext<TerminalState | null>(null);
+
+const SESSION_KEY = "investsmart.session";
+
+interface Session {
+  screen: string;
+  symbol: string;
+}
+
+/**
+ * Where you were when you last closed the tab. Purely cosmetic state, so a
+ * browser that refuses storage (private mode, storage disabled) just starts
+ * from the defaults instead of failing.
+ */
+function readSession(fallbackSymbol: string): Session {
+  const fallback = { screen: DEFAULT_SCREEN, symbol: fallbackSymbol };
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<Session>;
+    return {
+      // A screen that has since been renamed or removed must not strand the
+      // user on a blank work area.
+      screen: getScreen(parsed.screen ?? "") ? parsed.screen! : fallback.screen,
+      symbol:
+        typeof parsed.symbol === "string" && parsed.symbol.trim()
+          ? parsed.symbol.trim().toUpperCase()
+          : fallback.symbol,
+    };
+  } catch {
+    return fallback;
+  }
+}
 
 export function TerminalProvider({
   children,
@@ -49,125 +68,39 @@ export function TerminalProvider({
   children: ReactNode;
   initialSymbol?: string;
 }) {
-  const [symbol, setSymbolRaw] = useState(initialSymbol);
-  const [activeScreen, setActiveScreen] = useState<string | null>(null);
-  const dockRef = useRef<DockviewApi | null>(null);
+  const [session, setSession] = useState<Session>(() => readSession(initialSymbol));
 
   const setSymbol = useCallback((next: string) => {
-    setSymbolRaw(next.trim().toUpperCase());
+    const symbol = next.trim().toUpperCase();
+    if (!symbol) return;
+    setSession((s) => (s.symbol === symbol ? s : { ...s, symbol }));
   }, []);
 
-  const attachDock = useCallback((api: DockviewApi | null) => {
-    dockRef.current = api;
+  const navigate = useCallback((screenId: string, nextSymbol?: string) => {
+    if (!getScreen(screenId)) return;
+    const symbol = nextSymbol?.trim().toUpperCase();
+    setSession((s) => ({ screen: screenId, symbol: symbol || s.symbol }));
   }, []);
 
-  const navigate = useCallback(
-    (screenId: string, nextSymbol?: string, placement: OpenPlacement = "tab") => {
-      if (nextSymbol) setSymbolRaw(nextSymbol.trim().toUpperCase());
-
-      const api = dockRef.current;
-      const screen = getScreen(screenId);
-      if (!api || !screen) return;
-
-      const existing = api.getPanel(screenId);
-      if (existing) {
-        existing.api.setActive();
-        return;
-      }
-
-      const reference = api.activePanel?.id;
-      api.addPanel({
-        id: screen.id,
-        component: screen.id,
-        // Uses the symbol we were just handed, not `symbol` — that state
-        // update has not landed yet on this tick.
-        title: screenTitle(screen, (nextSymbol ?? symbol).trim().toUpperCase()),
-        position:
-          placement === "tab" || !reference
-            ? undefined
-            : { direction: placement, referencePanel: reference },
-      });
-    },
-    [symbol]
-  );
-
-  const closeScreen = useCallback((screenId: string) => {
-    dockRef.current?.getPanel(screenId)?.api.close();
-  }, []);
-
-  const resetLayout = useCallback(() => {
-    const api = dockRef.current;
-    if (!api) return;
-    // Rebuild first so the user sees the result even if the delete fails; the
-    // dock's own change handler will overwrite the stored copy either way.
-    applyDefaultLayout(api, symbol);
-    apiExt.layout.reset().catch(() => {});
-  }, [symbol]);
-
-  // Dock tabs for symbol-scoped screens carry the symbol, so they all need
-  // relabelling when it changes.
   useEffect(() => {
-    const api = dockRef.current;
-    if (api) retitlePanels(api, symbol);
-  }, [symbol]);
-
-  // Kept as state (not a ref) because the nav bar highlights from it.
-  const trackActive = useCallback((id: string | null) => setActiveScreen(id), []);
+    try {
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    } catch {
+      // Not worth surfacing: the terminal works fine, it just forgets.
+    }
+  }, [session]);
 
   const value = useMemo<TerminalState>(
     () => ({
-      symbol,
+      symbol: session.symbol,
       setSymbol,
-      activeScreen,
+      screen: session.screen,
       navigate,
-      closeScreen,
-      resetLayout,
-      attachDock,
     }),
-    [symbol, setSymbol, activeScreen, navigate, closeScreen, resetLayout, attachDock]
+    [session, setSymbol, navigate]
   );
 
-  return (
-    <TerminalContext.Provider value={value}>
-      <ActiveScreenTracker onChange={trackActive} dockRef={dockRef} />
-      {children}
-    </TerminalContext.Provider>
-  );
-}
-
-/**
- * Bridges dockview's focus event into React state. Split out so the provider
- * itself does not re-render on every subscription attempt.
- */
-function ActiveScreenTracker({
-  onChange,
-  dockRef,
-}: {
-  onChange: (id: string | null) => void;
-  dockRef: React.MutableRefObject<DockviewApi | null>;
-}) {
-  useEffect(() => {
-    let disposed = false;
-    let disposable: { dispose: () => void } | undefined;
-
-    // The dock attaches asynchronously (dockview calls onReady after mount),
-    // so poll briefly rather than racing it.
-    const timer = setInterval(() => {
-      const api = dockRef.current;
-      if (!api || disposed) return;
-      clearInterval(timer);
-      onChange(api.activePanel?.id ?? null);
-      disposable = api.onDidActivePanelChange((e) => onChange(e.panel?.id ?? null));
-    }, 50);
-
-    return () => {
-      disposed = true;
-      clearInterval(timer);
-      disposable?.dispose();
-    };
-  }, [onChange, dockRef]);
-
-  return null;
+  return <TerminalContext.Provider value={value}>{children}</TerminalContext.Provider>;
 }
 
 export function useTerminal(): TerminalState {

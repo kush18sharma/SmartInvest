@@ -13,17 +13,19 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import REPO_ROOT, get_settings
 from app.db import duck, sqlite as sql
-from app.db.layout_schema import ensure_layout_table
+from app.db.markets_schema import ensure_markets_tables
 from app.db.notes_schema import ensure_notes_table
+from app.db.paper_schema import ensure_paper_tables
 from app.db.supply_chain_schema import ensure_supply_chain_table
 from app.routes import (
     alerts,
     earnings,
     fundamentals,
-    layout,
+    markets,
     news,
     notes,
     notifications,
+    paper,
     portfolio,
     quotes,
     screener,
@@ -31,6 +33,7 @@ from app.routes import (
     watchlist,
 )
 from app.scheduler import start_scheduler
+from app.services import markets_service as mks
 from app.services import supply_chain_service as scs
 from app.utils.cache import get_cache
 
@@ -48,9 +51,11 @@ async def lifespan(app: FastAPI):
     sql.init_db()
     ensure_notes_table()
     ensure_supply_chain_table()
-    ensure_layout_table()
+    ensure_markets_tables()
+    ensure_paper_tables()
     # Idempotent: only inserts rows that don't already exist.
     scs.seed_default_links()
+    mks.seed_defaults()
     duck.init_db()
     swept = get_cache().sweep_expired()
     if swept:
@@ -100,7 +105,8 @@ def create_app() -> FastAPI:
     app.include_router(earnings.router)
     app.include_router(notifications.router)
     app.include_router(supply_chain.router)
-    app.include_router(layout.router)
+    app.include_router(markets.router)
+    app.include_router(paper.router)
 
     # Serve the built React frontend from the same origin when present.
     # Lets the whole terminal run as a single process on a single port —
